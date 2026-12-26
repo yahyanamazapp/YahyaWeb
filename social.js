@@ -22,6 +22,11 @@
   var STORY_TTL_MS = 24 * 60 * 60 * 1000;
   var STORY_DURATION_MS = 5000;
   var STORY_MAX_TEXT = 200;
+  var GROUP_PREFIX = '[[group]]';
+  var GROUP_MEMBER_PREFIX = '[[gmember]]';
+  var GROUP_LEAVE_PREFIX = '[[gleave]]';
+  var GROUP_MSG_PREFIX = '[[gmsg]]';
+  var GROUP_TEXT_MAX = 980;
 
   var ICON = {
     heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9.5A4.2 4.2 0 0 1 12 7.8 4.2 4.2 0 0 1 19 10.5C19 15.7 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
@@ -52,6 +57,7 @@
   var voiceTimer = null;
   var voiceStartedAt = 0;
   var voiceStartedConv = null;
+  var voiceStartedGroup = false;
   var voiceStarting = false;
   var voiceAudio = null;
   var voiceAudioId = null;
@@ -76,6 +82,7 @@
   var storyDeadline = 0;
   var storyRemaining = STORY_DURATION_MS;
   var storyReplyBusy = false;
+  var groupLeaveBusy = false;
 
   var state = {
     ready: false,
@@ -113,6 +120,16 @@
     chats: [],
     chatsBusy: false,
     chatsLoaded: false,
+    groups: [],
+    groupsLoaded: false,
+    groupsBusy: false,
+    groupCreate: null,
+    activeGroupId: null,
+    activeGroup: null,
+    groupMessages: [],
+    groupReactions: {},
+    groupMessagesSig: '',
+    groupSending: false,
     activeChatId: null,
     chatOther: null,
     messages: [],
@@ -596,6 +613,17 @@
     state.chats = [];
     state.chatsBusy = false;
     state.chatsLoaded = false;
+    state.groups = [];
+    state.groupsLoaded = false;
+    state.groupsBusy = false;
+    state.groupCreate = null;
+    state.activeGroupId = null;
+    state.activeGroup = null;
+    state.groupMessages = [];
+    state.groupReactions = {};
+    state.groupMessagesSig = '';
+    state.groupSending = false;
+    groupLeaveBusy = false;
     state.activeChatId = null;
     state.chatOther = null;
     state.messages = [];
@@ -861,22 +889,22 @@
     var tabbar = $('socialTabbar');
     var signedIn = !!(session && me && state.ready);
     updateBell(signedIn);
-    if (tabbar) tabbar.hidden = !signedIn || state.view === 'chat';
+    if (tabbar) tabbar.hidden = !signedIn || state.view === 'chat' || state.view === 'group';
     var activeTab = '';
     if (state.view === 'feed') activeTab = 'feed';
     else if (state.view === 'people') activeTab = 'people';
-    else if (state.view === 'chats' || state.view === 'chat') activeTab = 'chats';
+    else if (state.view === 'chats' || state.view === 'chat' || state.view === 'group') activeTab = 'chats';
     else if (state.view === 'profile' || state.view === 'admin' || state.view === 'settings' || state.view === 'bookmarks') activeTab = 'profile';
     else if (state.view === 'notifications' || state.view === 'search') {
       var pv = state.prevView;
-      activeTab = pv === 'people' ? 'people' : (pv === 'chats' || pv === 'chat' ? 'chats' : (pv === 'profile' || pv === 'settings' || pv === 'admin' || pv === 'user' ? 'profile' : 'feed'));
+      activeTab = pv === 'people' ? 'people' : (pv === 'chats' || pv === 'chat' || pv === 'group' ? 'chats' : (pv === 'profile' || pv === 'settings' || pv === 'admin' || pv === 'user' ? 'profile' : 'feed'));
     }
     var tabs = document.querySelectorAll('#socialTabbar .tab');
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].classList.toggle('active', tabs[i].getAttribute('data-soc-tab') === activeTab);
     }
-    root.className = 'view social-view' + (state.view === 'chat' ? ' chat-view' : '');
-    if (state.view !== 'chat') stopChatPolling();
+    root.className = 'view social-view' + (state.view === 'chat' || state.view === 'group' ? ' chat-view' : '');
+    if (state.view !== 'chat' && state.view !== 'group') stopChatPolling();
     if (!state.ready) {
       root.innerHTML = '<div class="social-center"><div class="progress-spinner"></div><p class="hint">Загрузка…</p></div>';
       return;
@@ -888,6 +916,7 @@
     if (state.view === 'people') { renderPeople(root); return; }
     if (state.view === 'chats') { renderChats(root); return; }
     if (state.view === 'chat') { renderChat(root); return; }
+    if (state.view === 'group') { renderGroup(root); return; }
     if (state.view === 'profile') { renderProfile(root); return; }
     if (state.view === 'settings') { renderSettingsScreen(root); return; }
     if (state.view === 'bookmarks') { renderBookmarks(root); return; }
@@ -1953,14 +1982,69 @@
   }
 
   function renderChats(root) {
-    var rows = '';
-    if (!state.chats.length) {
-      rows = '<div class="social-empty"><p class="hint">' + (state.chatsBusy ? 'Загружаем…' : 'Пока нет сообщений. Напишите кому-нибудь из раздела «Люди».') + '</p></div>';
-    } else {
-      for (var i = 0; i < state.chats.length; i++) rows += chatRow(state.chats[i]);
+    var items = [];
+    for (var i = 0; i < state.chats.length; i++) {
+      var c = state.chats[i];
+      items.push({
+        ts: new Date(c.last_message_at || (c.last && c.last.created_at) || 0).getTime() || 0,
+        html: chatRow(c)
+      });
     }
-    root.innerHTML = '<div class="view-head"><h1>Сообщения</h1></div><div class="social-list">' + rows + '</div>';
+    for (var j = 0; j < state.groups.length; j++) {
+      var g = state.groups[j];
+      items.push({
+        ts: new Date((g.last && g.last.created_at) || g.createdAt || 0).getTime() || 0,
+        html: groupRow(g)
+      });
+    }
+    items.sort(function (a, b) { return b.ts - a.ts; });
+    var rows = '';
+    for (var k = 0; k < items.length; k++) rows += items[k].html;
+    if (!rows) {
+      var busy = state.chatsBusy || state.groupsBusy;
+      rows = '<div class="social-empty"><p class="hint">' + (busy ? 'Загружаем…' : 'Пока нет сообщений. Напишите кому-нибудь из раздела «Люди» или создайте группу.') + '</p></div>';
+    }
+    root.innerHTML =
+      '<div class="view-head chats-head">' +
+        '<h1>Сообщения</h1>' +
+        '<button type="button" class="btn gold small chats-new-group" data-act="open-group-create">Создать группу</button>' +
+      '</div>' +
+      '<div class="social-list">' + rows + '</div>';
     if (!state.chatsLoaded && !state.chatsBusy) loadChats();
+    if (!state.groupsLoaded && !state.groupsBusy) loadGroups();
+  }
+
+  function groupInitial(name) {
+    var s = String(name || 'Группа').trim();
+    return (s.charAt(0) || 'Г').toUpperCase();
+  }
+
+  function membersWord(n) {
+    var count = Number(n) || 0;
+    var m10 = count % 10;
+    var m100 = count % 100;
+    var word = 'участников';
+    if (m10 === 1 && m100 !== 11) word = 'участник';
+    else if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) word = 'участника';
+    return count + ' ' + word;
+  }
+
+  function groupRow(g) {
+    var preview = 'Нет сообщений';
+    if (g.last) {
+      var prefix = g.last.sender_id === me.id ? 'Вы: ' : (g.last.senderName ? g.last.senderName + ': ' : '');
+      preview = prefix + messagePreview(g.last.text);
+    }
+    return '<button type="button" class="card chat-row group-row" data-act="open-group" data-id="' + esc(g.id) + '">' +
+      '<span class="avatar avatar-md group-avatar">' + esc(groupInitial(g.name)) + '</span>' +
+      '<span class="chat-row-text">' +
+        '<span class="chat-row-name">' + esc(g.name) + '</span>' +
+        '<span class="chat-row-preview">' + esc(preview) + '</span>' +
+      '</span>' +
+      '<span class="chat-row-meta">' +
+        '<span class="chat-row-time">' + esc(timeShort((g.last && g.last.created_at) || g.createdAt)) + '</span>' +
+      '</span>' +
+    '</button>';
   }
 
   function chatRow(c) {
@@ -2016,6 +2100,7 @@
   }
 
   function chatMessagesHtml() {
+    if (state.view === 'group') return groupMessagesHtml();
     if (!state.messages.length) {
       return '<div class="social-empty"><p class="hint">Сообщений пока нет. Напишите первым!</p></div>';
     }
@@ -2043,8 +2128,12 @@
     return html;
   }
 
+  function currentReactions() {
+    return state.view === 'group' ? state.groupReactions : state.reactions;
+  }
+
   function reactionsHtml(messageId) {
-    var list = state.reactions[messageId] || [];
+    var list = currentReactions()[messageId] || [];
     if (!list.length) return '';
     var groups = {};
     var order = [];
@@ -2201,6 +2290,7 @@
     var q = sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(PAGE_LIMIT);
     if (!reset && state.feed.length) {
@@ -2409,6 +2499,7 @@
     sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', me.id)
       .order('created_at', { ascending: false })
       .limit(30)
@@ -2433,6 +2524,7 @@
     sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', uid)
       .order('created_at', { ascending: false })
       .limit(30)
@@ -2621,11 +2713,15 @@
   function startChatPolling() {
     stopChatPolling();
     state.chatTimer = setInterval(function () {
-      if (state.view !== 'chat' || !state.activeChatId) {
-        stopChatPolling();
+      if (state.view === 'chat' && state.activeChatId) {
+        loadMessages(false);
         return;
       }
-      loadMessages(false);
+      if (state.view === 'group' && state.activeGroupId) {
+        loadGroupMessages(false);
+        return;
+      }
+      stopChatPolling();
     }, 4000);
   }
 
@@ -2637,6 +2733,628 @@
     cancelChatLongPress();
     if (state.voiceRecording || voiceRecorder || voiceStarting) cancelVoiceRecording();
     stopVoicePlayback();
+  }
+
+  // MARK: - Групповые чаты
+
+  function parseGroupPost(row) {
+    if (!row || !row.id) return null;
+    var s = String(row.text || '');
+    if (s.indexOf(GROUP_PREFIX) !== 0) return null;
+    var name = 'Группа';
+    try {
+      var data = JSON.parse(s.slice(GROUP_PREFIX.length));
+      if (data && typeof data.n === 'string' && data.n.trim()) name = data.n.trim().slice(0, 60);
+    } catch (e) {}
+    return {
+      id: row.id,
+      name: name,
+      creatorId: row.author_id || '',
+      createdAt: row.created_at || '',
+      memberCount: null,
+      last: null
+    };
+  }
+
+  function groupMsgPayload(text) {
+    var s = String(text || '');
+    if (s.indexOf(GROUP_MSG_PREFIX) !== 0) return null;
+    return s.slice(GROUP_MSG_PREFIX.length);
+  }
+
+  function groupRowPreview(row) {
+    var payload = groupMsgPayload(row && row.text);
+    if (payload === null) return null;
+    if (parseReactionMessage(payload)) return null;
+    var p = (row && row.social_profiles) || {};
+    return {
+      text: payload,
+      sender_id: row.author_id,
+      senderName: p.name || p.nick || '',
+      created_at: row.created_at
+    };
+  }
+
+  function findGroup(groupId) {
+    for (var i = 0; i < state.groups.length; i++) {
+      if (state.groups[i].id === groupId) return state.groups[i];
+    }
+    return null;
+  }
+
+  function loadGroups() {
+    if (!me || state.groupsBusy) return;
+    var uid = me.id;
+    state.groupsBusy = true;
+    if (state.view === 'chats') render();
+    var qOwn = sb.from('social_posts')
+      .select('id, author_id, text, created_at')
+      .like('text', GROUP_PREFIX + '%')
+      .eq('author_id', uid);
+    var qMember = sb.from('social_comments')
+      .select('post_id')
+      .eq('text', GROUP_MEMBER_PREFIX + uid)
+      .limit(200);
+    var qLeave = sb.from('social_comments')
+      .select('post_id')
+      .eq('author_id', uid)
+      .like('text', GROUP_LEAVE_PREFIX + '%')
+      .limit(200);
+    Promise.all([qOwn, qMember, qLeave]).then(function (out) {
+      var leftIds = {};
+      ((out[2] && out[2].data) || []).forEach(function (r) { if (r && r.post_id) leftIds[r.post_id] = true; });
+      var ids = [];
+      var seen = {};
+      function addId(id) {
+        if (!id || seen[id] || leftIds[id]) return;
+        seen[id] = true;
+        ids.push(id);
+      }
+      ((out[0] && out[0].data) || []).forEach(function (p) { addId(p && p.id); });
+      ((out[1] && out[1].data) || []).forEach(function (r) { addId(r && r.post_id); });
+      if (!ids.length) return { groupsRes: { data: [] }, msgsRes: { data: [] } };
+      var qGroups = sb.from('social_posts')
+        .select('id, author_id, text, created_at')
+        .in('id', ids);
+      var qMsgs = sb.from('social_comments')
+        .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name)')
+        .in('post_id', ids)
+        .like('text', GROUP_MSG_PREFIX + '%')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      return Promise.all([qGroups, qMsgs]).then(function (res) {
+        return { groupsRes: res[0], msgsRes: res[1] };
+      });
+    }).then(function (out) {
+      state.groupsBusy = false;
+      state.groupsLoaded = true;
+      if (out && out.groupsRes && !out.groupsRes.error) {
+        var last = {};
+        ((out.msgsRes && out.msgsRes.data) || []).forEach(function (m) {
+          if (!m || !m.post_id || last[m.post_id]) return;
+          var prev = groupRowPreview(m);
+          if (prev) last[m.post_id] = prev;
+        });
+        var list = [];
+        (out.groupsRes.data || []).forEach(function (row) {
+          var g = parseGroupPost(row);
+          if (!g) return;
+          g.last = last[g.id] || null;
+          list.push(g);
+        });
+        list.sort(function (a, b) {
+          var ta = new Date((a.last && a.last.created_at) || a.createdAt || 0).getTime() || 0;
+          var tb = new Date((b.last && b.last.created_at) || b.createdAt || 0).getTime() || 0;
+          return tb - ta;
+        });
+        state.groups = list;
+      } else {
+        state.groups = [];
+      }
+      if (state.view === 'chats') render();
+    }).catch(function () {
+      state.groupsBusy = false;
+      state.groupsLoaded = true;
+      state.groups = [];
+      if (state.view === 'chats') render();
+    });
+  }
+
+  function openGroupCreate() {
+    if (!me) return;
+    state.groupCreate = { name: '', selected: {}, people: [], loaded: false, busy: false };
+    var gc = state.groupCreate;
+    renderGroupCreateSheet();
+    sb.from('social_profiles')
+      .select('id, nick, name, gender, avatar_url')
+      .neq('id', me.id)
+      .order('nick', { ascending: true })
+      .limit(100)
+      .then(function (res) {
+        if (state.groupCreate !== gc) return;
+        gc.people = res && !res.error ? (res.data || []) : [];
+        gc.loaded = true;
+        renderGroupCreateSheet();
+      }).catch(function () {
+        if (state.groupCreate !== gc) return;
+        gc.people = [];
+        gc.loaded = true;
+        renderGroupCreateSheet();
+      });
+  }
+
+  function selectedGroupCount(gc) {
+    var n = 0;
+    Object.keys(gc.selected).forEach(function (k) { if (gc.selected[k]) n++; });
+    return n;
+  }
+
+  function renderGroupCreateSheet() {
+    var gc = state.groupCreate;
+    if (!gc) return;
+    var html = '<div class="group-create">' +
+      '<input class="social-input" id="groupNameInput" type="text" maxlength="60" placeholder="Название группы" autocomplete="off" value="' + esc(gc.name) + '">' +
+      '<p class="eyebrow" style="margin:4px 0 0">Участники</p>';
+    if (!gc.loaded) {
+      html += '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
+    } else if (!gc.people.length) {
+      html += '<p class="hint" style="padding:0">Пока нет других пользователей.</p>';
+    } else {
+      html += '<div class="group-pick-list">';
+      for (var i = 0; i < gc.people.length; i++) {
+        var p = gc.people[i];
+        var sel = !!gc.selected[p.id];
+        html += '<button type="button" class="group-pick-row' + (sel ? ' selected' : '') + '" data-act="toggle-group-pick" data-id="' + esc(p.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+          avatarHtml(p, 'sm') +
+          '<span class="group-pick-text">' +
+            '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
+            '<span class="person-sub">@' + esc(p.nick) + '</span>' +
+          '</span>' +
+          '<span class="group-pick-check">' + (sel ? '✓' : '') + '</span>' +
+        '</button>';
+      }
+      html += '</div>';
+    }
+    html += '<div class="group-create-foot">' +
+      '<span class="hint" id="groupSelectedCount" style="padding:0">Выбрано: ' + selectedGroupCount(gc) + '</span>' +
+      '<button type="button" class="btn gold small" data-act="create-group"' + (gc.busy ? ' disabled' : '') + '>' + (gc.busy ? 'Создаём…' : 'Создать группу') + '</button>' +
+    '</div></div>';
+    openSheet('Новая группа', html);
+  }
+
+  function toggleGroupPick(userId) {
+    var gc = state.groupCreate;
+    if (!gc || !userId) return;
+    if (gc.selected[userId]) delete gc.selected[userId];
+    else gc.selected[userId] = true;
+    var rows = document.querySelectorAll('#socialSheetBody .group-pick-row');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute('data-id') !== userId) continue;
+      var on = !!gc.selected[userId];
+      rows[i].classList.toggle('selected', on);
+      rows[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      var chk = rows[i].querySelector('.group-pick-check');
+      if (chk) chk.textContent = on ? '✓' : '';
+    }
+    var cnt = $('groupSelectedCount');
+    if (cnt) cnt.textContent = 'Выбрано: ' + selectedGroupCount(gc);
+  }
+
+  function createGroup() {
+    var gc = state.groupCreate;
+    if (!me || !gc || gc.busy) return;
+    var name = String(val('groupNameInput') || gc.name || '').trim().slice(0, 60);
+    if (!name) {
+      toast('Введите название группы');
+      return;
+    }
+    var memberIds = Object.keys(gc.selected).filter(function (uid) { return gc.selected[uid]; });
+    if (memberIds.length < 2) {
+      toast('Выберите хотя бы двух участников');
+      return;
+    }
+    gc.name = name;
+    gc.busy = true;
+    renderGroupCreateSheet();
+    sb.from('social_posts')
+      .insert({ author_id: me.id, text: GROUP_PREFIX + JSON.stringify({ n: name }) })
+      .select('id, author_id, text, created_at')
+      .single()
+      .then(function (res) {
+        if (!res || res.error) throw (res && res.error) || new Error('group');
+        var row = res.data;
+        var rows = memberIds.map(function (uid) {
+          return { post_id: row.id, author_id: me.id, text: GROUP_MEMBER_PREFIX + uid };
+        });
+        return sb.from('social_comments').insert(rows).then(function (mres) {
+          if (mres && mres.error) {
+            sb.from('social_posts').delete().eq('id', row.id).then(function () {}).catch(function () {});
+            throw mres.error;
+          }
+          return row;
+        });
+      }).then(function (row) {
+        if (state.groupCreate !== gc) return;
+        var g = parseGroupPost(row) || { id: row.id, name: name, creatorId: me.id, createdAt: row.created_at || '', memberCount: null, last: null };
+        g.memberCount = memberIds.length + 1;
+        state.groupCreate = null;
+        closeSheet();
+        state.groups = [g].concat((state.groups || []).filter(function (x) { return x.id !== g.id; }));
+        state.groupsLoaded = true;
+        state.groupsBusy = false;
+        openGroup(g.id, g);
+        loadGroups();
+      }).catch(function () {
+        if (state.groupCreate === gc) {
+          gc.busy = false;
+          renderGroupCreateSheet();
+        }
+        toast('Не удалось создать группу');
+      });
+  }
+
+  function openGroup(groupId, group) {
+    if (!me || !groupId) return;
+    closeSheet();
+    stopChatPolling();
+    state.activeGroupId = groupId;
+    state.activeGroup = group || findGroup(groupId) || { id: groupId, name: 'Группа', creatorId: '', createdAt: '', memberCount: null, last: null };
+    state.groupMessages = [];
+    state.groupReactions = {};
+    state.groupMessagesSig = '';
+    state.groupSending = false;
+    state.voiceRecording = false;
+    state.voiceSending = false;
+    state.view = 'group';
+    render();
+    loadGroupInfo(groupId).then(function () {
+      if (state.view !== 'group' || state.activeGroupId !== groupId) return;
+      loadGroupMessages(true);
+    });
+    startChatPolling();
+  }
+
+  function loadGroupInfo(groupId) {
+    return sb.from('social_posts')
+      .select('id, author_id, text, created_at')
+      .eq('id', groupId)
+      .maybeSingle()
+      .then(function (res) {
+        if (state.view !== 'group' || state.activeGroupId !== groupId) return;
+        if (res && !res.error && res.data) {
+          var p = parseGroupPost(res.data);
+          if (p) {
+            var g = state.activeGroup || { memberCount: null, last: null };
+            g.id = p.id;
+            g.name = p.name;
+            g.creatorId = p.creatorId;
+            g.createdAt = p.createdAt;
+            state.activeGroup = g;
+            updateGroupHeaderUi();
+          }
+        }
+      }).catch(function () {});
+  }
+
+  function parseGroupComments(rows, gid) {
+    var g = state.activeGroup || {};
+    var creatorId = g.creatorId || '';
+    var members = {};
+    if (creatorId) members[creatorId] = true;
+    var left = {};
+    var messages = [];
+    var ids = {};
+    var reactionRows = [];
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || !row.text) continue;
+      var t = String(row.text);
+      if (t.indexOf(GROUP_MEMBER_PREFIX) === 0) {
+        var uid = t.slice(GROUP_MEMBER_PREFIX.length).trim();
+        if (uid) members[uid] = true;
+        continue;
+      }
+      if (t.indexOf(GROUP_LEAVE_PREFIX) === 0) {
+        left[row.author_id] = true;
+        continue;
+      }
+      if (t.indexOf(GROUP_MSG_PREFIX) !== 0) continue;
+      var payload = t.slice(GROUP_MSG_PREFIX.length);
+      var rx = parseReactionMessage(payload);
+      if (rx) {
+        reactionRows.push({ row: row, rx: rx });
+        continue;
+      }
+      var p = row.social_profiles || {};
+      var sender;
+      if (row.author_id === me.id) {
+        sender = { id: me.id, nick: me.nick || '', name: me.name || '', gender: me.gender || 'm', avatar_url: me.avatar_url || '' };
+      } else {
+        if (!p.nick && !p.name) {
+          var known = findProfile(row.author_id);
+          if (known) p = known;
+        }
+        sender = {
+          id: row.author_id,
+          nick: p.nick || '',
+          name: p.name || '',
+          gender: p.gender === 'f' ? 'f' : 'm',
+          avatar_url: p.avatar_url || ''
+        };
+      }
+      ids[row.id] = true;
+      messages.push({
+        id: row.id,
+        senderId: row.author_id,
+        text: payload,
+        createdAt: row.created_at,
+        sender: sender
+      });
+    }
+    messages.sort(function (a, b) {
+      return (new Date(a.createdAt).getTime() || 0) - (new Date(b.createdAt).getTime() || 0);
+    });
+    var reactions = {};
+    for (var k = 0; k < reactionRows.length; k++) {
+      var rr = reactionRows[k];
+      if (!ids[rr.rx.targetId]) continue;
+      if (!reactions[rr.rx.targetId]) reactions[rr.rx.targetId] = [];
+      var entry = { rowId: rr.row.id, userId: rr.row.author_id, emoji: rr.rx.emoji, createdAt: rr.row.created_at };
+      var arr = reactions[rr.rx.targetId];
+      var found = -1;
+      for (var a = 0; a < arr.length; a++) {
+        if (arr[a].userId === rr.row.author_id) { found = a; break; }
+      }
+      if (found === -1) arr.push(entry);
+      else if ((new Date(rr.row.created_at).getTime() || 0) >= (new Date(arr[found].createdAt).getTime() || 0)) arr[found] = entry;
+    }
+    var memberIds = Object.keys(members).filter(function (uid) { return !left[uid]; });
+    return { messages: messages, reactions: reactions, memberIds: memberIds, memberCount: memberIds.length };
+  }
+
+  function loadGroupMessages(first) {
+    if (!state.activeGroupId) return;
+    var gid = state.activeGroupId;
+    var near = isNearBottom();
+    sb.from('social_comments')
+      .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)')
+      .eq('post_id', gid)
+      .order('created_at', { ascending: false })
+      .limit(500)
+      .then(function (res) {
+        if (state.view !== 'group' || state.activeGroupId !== gid) return;
+        if (res.error) return;
+        var rows = (res.data || []).slice().reverse();
+        var parsed = parseGroupComments(rows, gid);
+        var sigParts = [];
+        for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
+        var sig = sigParts.join('|');
+        var changed = sig !== state.groupMessagesSig;
+        var g = state.activeGroup;
+        if (g) {
+          var nextCount = parsed.memberCount;
+          if (nextCount > 0 && g.memberCount !== nextCount) {
+            g.memberCount = nextCount;
+            updateGroupHeaderUi();
+          }
+        }
+        if (changed) {
+          state.groupMessagesSig = sig;
+          state.groupMessages = parsed.messages;
+          state.groupReactions = parsed.reactions;
+          renderChatMessages();
+          if (first || near) scrollChatToBottom();
+        }
+      }).catch(function () {});
+  }
+
+  function updateGroupHeaderUi() {
+    var g = state.activeGroup;
+    if (!g) return;
+    var nameEl = $('groupName');
+    if (nameEl) nameEl.textContent = g.name || 'Группа';
+    var av = $('groupHeaderAvatar');
+    if (av) av.textContent = groupInitial(g.name);
+    var cnt = $('groupMemberCount');
+    if (cnt) cnt.textContent = g.memberCount ? membersWord(g.memberCount) : '';
+  }
+
+  function renderGroup(root) {
+    var g = state.activeGroup;
+    if (!g || !state.activeGroupId) {
+      state.view = 'chats';
+      renderChats(root);
+      return;
+    }
+    root.innerHTML =
+      '<div class="chat-head group-chat-head">' +
+        '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
+        '<div class="chat-peer group-peer">' +
+          '<span class="avatar avatar-sm group-avatar" id="groupHeaderAvatar">' + esc(groupInitial(g.name)) + '</span>' +
+          '<span class="chat-peer-text">' +
+            '<span class="chat-peer-name" id="groupName">' + esc(g.name || 'Группа') + '</span>' +
+            '<span class="chat-peer-nick" id="groupMemberCount">' + (g.memberCount ? esc(membersWord(g.memberCount)) : '') + '</span>' +
+          '</span>' +
+        '</div>' +
+        '<button type="button" class="btn small group-leave-btn" data-act="leave-group">Выйти</button>' +
+      '</div>' +
+      '<div class="chat-messages" id="chatMessages">' + chatMessagesHtml() + '</div>' +
+      '<div class="chat-composer">' +
+        '<input class="social-input chat-input" id="chatInput" type="text" placeholder="Сообщение…" maxlength="' + GROUP_TEXT_MAX + '" autocomplete="off"' + (state.voiceRecording ? ' hidden' : '') + '>' +
+        '<div class="chat-recording" id="chatRecording"' + (state.voiceRecording ? '' : ' hidden') + '>' +
+          '<span class="chat-rec-dot"></span>' +
+          '<span class="chat-rec-label">Голосовое сообщение…</span>' +
+          '<span class="chat-rec-time" id="chatRecTime">0:00 / 1:00</span>' +
+        '</div>' +
+        '<button type="button" class="btn chat-mic' + (state.voiceRecording ? ' recording' : '') + '" id="chatMicBtn" data-act="voice-toggle" aria-label="' + (state.voiceRecording ? 'Остановить и отправить' : 'Записать голосовое') + '"' + (state.voiceSending ? ' disabled' : '') + '>' + (state.voiceRecording ? ICON.micStop : ICON.mic) + '</button>' +
+        '<button type="button" class="btn gold chat-send" data-act="send-message" aria-label="Отправить"' + (state.voiceRecording ? ' hidden' : '') + '>' + ICON.send + '</button>' +
+      '</div>';
+    scrollChatToBottom();
+  }
+
+  function groupMessagesHtml() {
+    if (!state.groupMessages.length) {
+      return '<div class="social-empty"><p class="hint">Сообщений пока нет. Напишите первым!</p></div>';
+    }
+    var html = '';
+    for (var i = 0; i < state.groupMessages.length; i++) {
+      var m = state.groupMessages[i];
+      var mine = m.senderId === me.id;
+      var voice = parseVoiceMessage(m.text);
+      var content = voice
+        ? '<div class="voice-msg">' +
+            voicePlayButton(m.id, voice) +
+            '<span class="voice-duration">' + esc(formatVoiceDuration(voice.duration)) + '</span>' +
+          '</div>'
+        : '<div class="bubble-text">' + esc(m.text) + '</div>';
+      if (mine) {
+        html += '<div class="bubble-row mine">' +
+          '<div class="bubble-col mine">' +
+            '<div class="bubble mine' + (voice ? ' voice-bubble' : '') + '" data-msg="' + esc(m.id) + '">' +
+              content +
+              '<div class="bubble-time">' + esc(chatTime(m.createdAt)) + '</div>' +
+            '</div>' +
+            reactionsHtml(m.id) +
+          '</div>' +
+        '</div>';
+      } else {
+        var sender = m.sender || { id: m.senderId, nick: '', name: 'Пользователь', gender: 'm', avatar_url: '' };
+        html += '<div class="group-msg-row">' +
+          '<span class="group-msg-avatar">' + avatarHtml(sender, 'sm') + '</span>' +
+          '<div class="bubble-col">' +
+            '<span class="group-msg-name">' + esc(sender.name || sender.nick || 'Пользователь') + '</span>' +
+            '<div class="bubble' + (voice ? ' voice-bubble' : '') + '" data-msg="' + esc(m.id) + '">' +
+              content +
+              '<div class="bubble-time">' + esc(chatTime(m.createdAt)) + '</div>' +
+            '</div>' +
+            reactionsHtml(m.id) +
+          '</div>' +
+        '</div>';
+      }
+    }
+    return html;
+  }
+
+  function sendGroupMessage() {
+    var input = $('chatInput');
+    var text = input ? String(input.value || '').trim() : '';
+    if (!text || !state.activeGroupId || state.groupSending) return;
+    state.groupSending = true;
+    var gid = state.activeGroupId;
+    var rowText = GROUP_MSG_PREFIX + text.slice(0, GROUP_TEXT_MAX);
+    sb.from('social_comments')
+      .insert({ post_id: gid, author_id: me.id, text: rowText })
+      .select('id, post_id, author_id, text, created_at')
+      .single()
+      .then(function (res) {
+        state.groupSending = false;
+        if (res && res.error) {
+          toast('Не удалось отправить');
+          return;
+        }
+        if (state.view !== 'group' || state.activeGroupId !== gid) return;
+        if (input) input.value = '';
+        loadGroupMessages(false);
+        scrollChatToBottom();
+      }).catch(function () {
+        state.groupSending = false;
+        toast('Нет связи с сервером');
+      });
+  }
+
+  function toggleGroupReaction(messageId, emoji) {
+    if (!me || !messageId || !emoji || !state.activeGroupId || reactionBusy) return;
+    var gid = state.activeGroupId;
+    var existing = myReactionFor(messageId);
+    closeSheet();
+    if (existing && existing.emoji === emoji) {
+      reactionBusy = true;
+      sb.from('social_comments').delete().eq('id', existing.rowId).then(function (res) {
+        reactionBusy = false;
+        if (res.error) { toast('Не удалось убрать реакцию'); return; }
+        var arr = state.groupReactions[messageId] || [];
+        state.groupReactions[messageId] = arr.filter(function (r) { return r.rowId !== existing.rowId; });
+        if (!state.groupReactions[messageId].length) delete state.groupReactions[messageId];
+        renderChatMessages();
+        loadGroupMessages(false);
+      }).catch(function () {
+        reactionBusy = false;
+        toast('Нет связи с сервером');
+      });
+      return;
+    }
+    reactionBusy = true;
+    var chain = Promise.resolve({ error: null });
+    if (existing) chain = sb.from('social_comments').delete().eq('id', existing.rowId);
+    chain.then(function (delRes) {
+      if (delRes && delRes.error) throw delRes.error;
+      var marker = GROUP_MSG_PREFIX + REACTION_PREFIX + messageId + '|' + emoji;
+      return sb.from('social_comments')
+        .insert({ post_id: gid, author_id: me.id, text: marker })
+        .select('id, post_id, author_id, text, created_at')
+        .single();
+    }).then(function (res) {
+      reactionBusy = false;
+      if (res && res.error) {
+        toast('Не удалось поставить реакцию');
+        loadGroupMessages(false);
+        return;
+      }
+      if (!res || !res.data) return;
+      var arr = (state.groupReactions[messageId] || []).filter(function (r) { return r.userId !== me.id; });
+      arr.push({ rowId: res.data.id, userId: me.id, emoji: emoji, createdAt: res.data.created_at });
+      state.groupReactions[messageId] = arr;
+      renderChatMessages();
+      loadGroupMessages(false);
+    }).catch(function () {
+      reactionBusy = false;
+      toast('Нет связи с сервером');
+      loadGroupMessages(false);
+    });
+  }
+
+  function openLeaveGroupSheet() {
+    var g = state.activeGroup;
+    if (!g) return;
+    var html = '<div class="form-stack">' +
+      '<p class="hint" style="padding:0">Вы больше не будете видеть сообщения группы «' + esc(g.name || 'Группа') + '».</p>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="confirm-leave-group">Выйти из группы</button>' +
+        '<button type="button" class="btn small" data-act="cancel-leave-group">Отмена</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('Выйти из группы', html);
+  }
+
+  function leaveGroup() {
+    if (!me || !state.activeGroupId || groupLeaveBusy) return;
+    groupLeaveBusy = true;
+    var gid = state.activeGroupId;
+    sb.from('social_comments')
+      .insert({ post_id: gid, author_id: me.id, text: GROUP_LEAVE_PREFIX })
+      .then(function (res) {
+        groupLeaveBusy = false;
+        if (res && res.error) {
+          toast('Не удалось выйти из группы');
+          return;
+        }
+        closeSheet();
+        stopChatPolling();
+        toast('Вы вышли из группы');
+        state.groups = (state.groups || []).filter(function (g) { return g.id !== gid; });
+        state.activeGroupId = null;
+        state.activeGroup = null;
+        state.groupMessages = [];
+        state.groupReactions = {};
+        state.groupMessagesSig = '';
+        state.view = 'chats';
+        state.chatsLoaded = false;
+        state.groupsLoaded = false;
+        render();
+      }).catch(function () {
+        groupLeaveBusy = false;
+        toast('Нет связи с сервером');
+      });
   }
 
   // MARK: - Actions
@@ -3572,6 +4290,7 @@
     var sheet = $('socialSheet');
     if (sheet) sheet.hidden = true;
     if (state.storyCreate) resetStoryCreate();
+    if (state.groupCreate) state.groupCreate = null;
   }
 
   function postMenu(postId) {
@@ -3980,6 +4699,7 @@
     sb.from('social_posts')
       .select('id, text, image_url, repost_of, created_at, author_id, social_profiles!social_posts_author_id_fkey(nick, name)')
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(50)
       .then(function (res) {
@@ -4441,6 +5161,8 @@
     var rec = voiceRecorder;
     voiceRecorder = null;
     voiceStarting = false;
+    voiceStartedGroup = false;
+    voiceStartedConv = null;
     if (rec) {
       rec.onstop = null;
       rec.ondataavailable = null;
@@ -4469,6 +5191,8 @@
     var mime = (rec && rec.mimeType) || voiceMimeChoice() || 'audio/webm';
     var blob = new Blob(voiceChunks, { type: baseAudioMime(mime) });
     var convId = voiceStartedConv;
+    var isGroup = voiceStartedGroup;
+    voiceStartedGroup = false;
     stopVoiceTimer();
     voiceRecorder = null;
     voiceChunks = [];
@@ -4481,11 +5205,13 @@
       return;
     }
     var duration = Math.max(1, Math.min(VOICE_MAX_SECONDS, Math.round(elapsed)));
-    sendVoiceMessage(blob, duration, convId);
+    sendVoiceMessage(blob, duration, convId, isGroup);
   }
 
   function startVoiceRecording() {
-    if (state.voiceRecording || state.voiceSending || voiceStarting || !state.activeChatId) return;
+    var targetId = state.view === 'group' ? state.activeGroupId : state.activeChatId;
+    var targetGroup = state.view === 'group';
+    if (state.voiceRecording || state.voiceSending || voiceStarting || !targetId) return;
     if (!voiceRecordingSupported()) {
       toast('Запись с микрофона не поддерживается');
       return;
@@ -4493,7 +5219,10 @@
     voiceStarting = true;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       voiceStream = stream;
-      if (!voiceStarting || state.view !== 'chat' || !state.activeChatId) {
+      var sameView = targetGroup
+        ? (state.view === 'group' && state.activeGroupId === targetId)
+        : (state.view === 'chat' && state.activeChatId === targetId);
+      if (!voiceStarting || !sameView) {
         voiceStarting = false;
         stopVoiceTracks();
         updateVoiceUi(false, !!state.voiceSending);
@@ -4514,7 +5243,8 @@
       voiceRecorder = recorder;
       voiceChunks = [];
       voiceStartedAt = Date.now();
-      voiceStartedConv = state.activeChatId;
+      voiceStartedConv = state.view === 'group' ? state.activeGroupId : state.activeChatId;
+      voiceStartedGroup = state.view === 'group';
       recorder.ondataavailable = function (ev) {
         if (ev.data && ev.data.size) voiceChunks.push(ev.data);
       };
@@ -4549,12 +5279,18 @@
     else startVoiceRecording();
   }
 
-  function sendVoiceMessage(blob, duration, convId) {
+  function sendVoiceMessage(blob, duration, convId, isGroup) {
     if (!me || !convId) return;
     state.voiceSending = true;
     updateVoiceUi(false, true);
     uploadVoice(blob).then(function (url) {
       var marker = VOICE_PREFIX + duration + '|' + url;
+      if (isGroup) {
+        return sb.from('social_comments')
+          .insert({ post_id: convId, author_id: me.id, text: GROUP_MSG_PREFIX + marker })
+          .select('id, post_id, author_id, text, created_at')
+          .single();
+      }
       return sb.from('social_messages')
         .insert({ conversation_id: convId, sender_id: me.id, text: marker })
         .select('id, conversation_id, sender_id, text, created_at, read_at')
@@ -4568,6 +5304,12 @@
         return;
       }
       if (!res || !res.data) return;
+      if (isGroup) {
+        if (state.view !== 'group' || state.activeGroupId !== convId) return;
+        loadGroupMessages(false);
+        scrollChatToBottom();
+        return;
+      }
       if (state.view !== 'chat' || state.activeChatId !== convId) return;
       state.messages.push(res.data);
       renderChatMessages();
@@ -4663,7 +5405,7 @@
   }
 
   function myReactionFor(messageId) {
-    var list = state.reactions[messageId] || [];
+    var list = currentReactions()[messageId] || [];
     for (var i = 0; i < list.length; i++) {
       if (list[i].userId === me.id) return list[i];
     }
@@ -4683,7 +5425,9 @@
   }
 
   function toggleReaction(messageId, emoji) {
-    if (!me || !messageId || !emoji || !state.activeChatId || reactionBusy) return;
+    if (!me || !messageId || !emoji || reactionBusy) return;
+    if (state.view === 'group') { toggleGroupReaction(messageId, emoji); return; }
+    if (!state.activeChatId) return;
     var convId = state.activeChatId;
     var existing = myReactionFor(messageId);
     closeSheet();
@@ -4945,6 +5689,7 @@
   }
 
   function sendMessage() {
+    if (state.view === 'group') { sendGroupMessage(); return; }
     var input = $('chatInput');
     var text = input ? input.value.trim() : '';
     if (!text || !state.activeChatId || state.chatSending) return;
@@ -4989,6 +5734,7 @@
       render();
     } else if (tab === 'chats') {
       state.chatsLoaded = false;
+      state.groupsLoaded = false;
       render();
     } else if (tab === 'profile') {
       state.profilePostsLoaded = false;
@@ -5134,6 +5880,7 @@
       .select('id, created_at, social_likes(user_id, created_at), social_comments(id, author_id, text, created_at)')
       .eq('author_id', uid)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(30);
     var qFollows = sb.from('social_follows')
@@ -5153,6 +5900,7 @@
         .select('id, author_id, text, created_at')
         .ilike('text', mentionPattern)
         .not('text', 'like', STORY_PREFIX + '%')
+        .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(50)
       : Promise.resolve({ data: [] });
@@ -5160,6 +5908,7 @@
       ? sb.from('social_comments')
         .select('id, post_id, author_id, text, created_at')
         .ilike('text', mentionPattern)
+        .not('text', 'like', GROUP_MSG_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(50)
       : Promise.resolve({ data: [] });
@@ -5620,6 +6369,7 @@
         .select('id, author_id, text, image_url, repost_of, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url)')
         .ilike('text', '%' + q + '%')
         .not('text', 'like', STORY_PREFIX + '%')
+        .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(30)
         .then(function (res) {
@@ -5727,6 +6477,9 @@
       if (state.view === 'chat' && state.activeChatId) {
         loadMessages(false);
         startChatPolling();
+      } else if (state.view === 'group' && state.activeGroupId) {
+        loadGroupMessages(false);
+        startChatPolling();
       }
       return;
     }
@@ -5760,6 +6513,9 @@
       render();
       if (state.view === 'chat' && state.activeChatId) {
         loadMessages(false);
+        startChatPolling();
+      } else if (state.view === 'group' && state.activeGroupId) {
+        loadGroupMessages(false);
         startChatPolling();
       }
       return;
@@ -5892,10 +6648,23 @@
     if (act === 'admin-dismiss-report') { adminDismissReport(id); return; }
     if (act === 'admin-toggle-admin') { adminToggleAdmin(id); return; }
     if (act === 'open-chat') { openChat(id); return; }
+    if (act === 'open-group') { openGroup(id); return; }
+    if (act === 'open-group-create') { openGroupCreate(); return; }
+    if (act === 'toggle-group-pick') { toggleGroupPick(id); return; }
+    if (act === 'create-group') { createGroup(); return; }
+    if (act === 'leave-group') { openLeaveGroupSheet(); return; }
+    if (act === 'confirm-leave-group') { leaveGroup(); return; }
+    if (act === 'cancel-leave-group') { closeSheet(); return; }
     if (act === 'back-chats') {
       stopChatPolling();
       state.view = 'chats';
       state.chatsLoaded = false;
+      state.groupsLoaded = false;
+      state.activeGroupId = null;
+      state.activeGroup = null;
+      state.groupMessages = [];
+      state.groupReactions = {};
+      state.groupMessagesSig = '';
       render();
       return;
     }
@@ -5949,6 +6718,10 @@
     }
     if (t.id === 'storyText') {
       state.storyText = t.value;
+      return;
+    }
+    if (t.id === 'groupNameInput') {
+      if (state.groupCreate) state.groupCreate.name = t.value;
       return;
     }
     if (t.id.indexOf('commentInput-') === 0) {
