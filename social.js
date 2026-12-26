@@ -7,12 +7,14 @@
   var SHARE_FALLBACK_KEY = 'yahyaCommunityShare';
   var NOTIF_SEEN_KEY = 'yahyaSocialNotifSeen';
   var BOOKMARKS_KEY = 'yahyaSocialBookmarks';
+  var THEME_KEY = 'yahyaSocialTheme';
   var PAGE_LIMIT = 20;
   var VIDEO_MAX_SECONDS = 60;
   var VIDEO_MAX_BYTES = 30 * 1024 * 1024;
   var VIDEO_SOURCE_MAX_BYTES = 300 * 1024 * 1024;
   var VOICE_MAX_SECONDS = 60;
   var VOICE_PREFIX = '[[voice]]';
+  var FORWARD_PREFIX = '[[forward]]';
   var EDITED_MARK = '[[edited]]';
   var REACTION_PREFIX = '[[reaction]]';
   var REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -88,10 +90,17 @@
   var storySwipe = null;
   var storySwipeGuardUntil = 0;
   var storySwipeResetTimer = null;
+  var storySwipeCloseTimer = null;
+  var forwardPostId = null;
+  var forwardPeople = {};
+  var forwardSeq = 0;
+  var forwardBusy = false;
+  var pageSwipe = null;
 
   var state = {
     ready: false,
     view: 'setup',
+    theme: 'yahya',
     authMode: 'signin',
     authForm: { email: '', password: '', nick: '', name: '' },
     authBusy: false,
@@ -122,6 +131,10 @@
     peopleBusy: false,
     peopleLoaded: false,
     peopleSeq: 0,
+    recs: [],
+    recsLoaded: false,
+    recsBusy: false,
+    recsSeq: 0,
     chats: [],
     chatsBusy: false,
     chatsLoaded: false,
@@ -251,6 +264,30 @@
     if (v === 'women') return 'только женщины';
     if (v === 'followers') return 'только подписчики';
     return 'все';
+  }
+
+  function readTheme() {
+    try {
+      var t = localStorage.getItem(THEME_KEY);
+      return t === 'dark' || t === 'light' ? t : 'yahya';
+    } catch (e) {
+      return 'yahya';
+    }
+  }
+
+  function applyTheme(theme) {
+    var t = theme === 'dark' || theme === 'light' ? theme : 'yahya';
+    state.theme = t;
+    document.documentElement.setAttribute('data-theme', t);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'light' ? '#f4f5f7' : (t === 'dark' ? '#0b0c0e' : '#05150f'));
+    return t;
+  }
+
+  function setTheme(theme) {
+    var t = applyTheme(theme);
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    if (state.view === 'settings') render();
   }
 
   function timeAgo(iso) {
@@ -528,6 +565,48 @@
     }).catch(function () {});
   }
 
+  function loadMutualProfiles() {
+    if (!me) return Promise.resolve([]);
+    var uid = me.id;
+    var qFollowing = sb.from('social_follows')
+      .select('following_id')
+      .eq('follower_id', uid)
+      .eq('status', 'accepted')
+      .limit(500);
+    var qFollowers = sb.from('social_follows')
+      .select('follower_id')
+      .eq('following_id', uid)
+      .eq('status', 'accepted')
+      .limit(500);
+    return Promise.all([qFollowing, qFollowers]).then(function (out) {
+      var following = {};
+      ((out[0] && out[0].data) || []).forEach(function (row) {
+        if (row && row.following_id) following[row.following_id] = true;
+      });
+      var ids = [];
+      var seen = {};
+      ((out[1] && out[1].data) || []).forEach(function (row) {
+        var id = row && row.follower_id;
+        if (!id || id === uid || !following[id] || seen[id]) return;
+        if (state.blocked && state.blocked[id]) return;
+        seen[id] = true;
+        ids.push(id);
+      });
+      if (!ids.length) return [];
+      return sb.from('social_profiles')
+        .select('id, nick, name, gender, avatar_url')
+        .in('id', ids.slice(0, 200))
+        .order('nick', { ascending: true })
+        .limit(200)
+        .then(function (res) {
+          if (!res || res.error) return [];
+          return (res.data || []).filter(function (p) {
+            return p && p.id && p.id !== uid && !(state.blocked && state.blocked[p.id]);
+          });
+        });
+    }).catch(function () { return []; });
+  }
+
   function loadFollowRequests() {
     if (!me) return Promise.resolve();
     return sb.from('social_follows')
@@ -616,6 +695,15 @@
     state.peopleQuery = '';
     state.peopleBusy = false;
     state.peopleLoaded = false;
+    state.peopleSeq = 0;
+    state.recs = [];
+    state.recsLoaded = false;
+    state.recsBusy = false;
+    state.recsSeq = 0;
+    if (onInput.peopleTimer) {
+      clearTimeout(onInput.peopleTimer);
+      onInput.peopleTimer = null;
+    }
     state.chats = [];
     state.chatsBusy = false;
     state.chatsLoaded = false;
@@ -1236,10 +1324,37 @@
     panel.style.transition = '';
     panel.style.transform = '';
     panel.style.opacity = '';
+    panel.style.willChange = '';
+  }
+
+  function applyStorySwipeFrame(sw) {
+    if (!sw) return;
+    var panel = storyViewerPanel();
+    if (!panel) return;
+    var dy = Math.max(0, sw.dy);
+    var maxDy = Math.max(160, window.innerHeight || 700);
+    var clamped = Math.min(dy, maxDy);
+    panel.style.transform = 'translate3d(0,' + Math.round(clamped) + 'px,0)';
+    panel.style.opacity = String(Math.max(0.35, 1 - clamped / (maxDy * 0.85)));
+  }
+
+  function scheduleStorySwipeFrame(sw) {
+    if (!sw) return;
+    if (!window.requestAnimationFrame) {
+      applyStorySwipeFrame(sw);
+      return;
+    }
+    if (sw.raf) return;
+    sw.raf = window.requestAnimationFrame(function () {
+      sw.raf = null;
+      if (storySwipe !== sw) return;
+      applyStorySwipeFrame(sw);
+    });
   }
 
   function onStorySwipeDown(ev) {
     if (!state.storyViewer) return;
+    if (storySwipeCloseTimer) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     if (ev.isPrimary === false) return;
     var t = ev.target;
@@ -1252,8 +1367,11 @@
       startY: ev.clientY || 0,
       startAt: Date.now(),
       dragging: false,
-      dy: 0
+      dy: 0,
+      raf: 0
     };
+    var p0 = storyViewerPanel();
+    if (p0) p0.style.willChange = 'transform, opacity';
   }
 
   function onStorySwipeMove(ev) {
@@ -1271,26 +1389,27 @@
       if (dy > 12 && dy > Math.abs(dx) * 1.15) {
         sw.dragging = true;
         var panel = storyViewerPanel();
-        if (panel) panel.style.transition = 'none';
+        if (panel) {
+          panel.style.transition = 'none';
+          panel.style.willChange = 'transform, opacity';
+        }
         pauseStoryTimer();
       } else {
         return;
       }
     }
     sw.dy = Math.max(0, dy);
-    var p = storyViewerPanel();
-    if (p) {
-      var maxDy = Math.max(160, window.innerHeight || 700);
-      var clamped = Math.min(sw.dy, maxDy);
-      p.style.transform = 'translateY(' + Math.round(clamped) + 'px)';
-      p.style.opacity = String(Math.max(0.55, 1 - clamped / 700));
-    }
+    scheduleStorySwipeFrame(sw);
   }
 
   function finishStorySwipe(ev, cancelled) {
     var sw = storySwipe;
     if (!sw || ev.pointerId !== sw.id) return;
     storySwipe = null;
+    if (sw.raf && window.cancelAnimationFrame) {
+      window.cancelAnimationFrame(sw.raf);
+      sw.raf = 0;
+    }
     if (!state.storyViewer) return;
     var panel = storyViewerPanel();
     if (!sw.dragging) return;
@@ -1298,20 +1417,34 @@
     var velocity = sw.dy / elapsed;
     var threshold = Math.min(110, Math.max(64, (window.innerHeight || 700) * 0.14));
     var shouldClose = !cancelled && (sw.dy >= threshold || (sw.dy >= 36 && velocity >= 0.55));
+    if (panel) {
+      applyStorySwipeFrame(sw);
+      panel.getBoundingClientRect();
+    }
     if (shouldClose) {
-      storySwipeGuardUntil = Date.now() + 400;
-      closeStoryViewer();
+      storySwipeGuardUntil = Date.now() + 500;
+      if (panel) {
+        var outY = Math.max(window.innerHeight || 700, sw.dy + 180);
+        panel.style.transition = 'transform 210ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 180ms ease-out';
+        panel.style.transform = 'translate3d(0,' + Math.round(outY) + 'px,0)';
+        panel.style.opacity = '0';
+      }
+      if (storySwipeCloseTimer) clearTimeout(storySwipeCloseTimer);
+      storySwipeCloseTimer = setTimeout(function () {
+        storySwipeCloseTimer = null;
+        if (state.storyViewer) closeStoryViewer();
+      }, 220);
       return;
     }
     if (panel) {
-      panel.style.transition = 'transform 180ms ease, opacity 180ms ease';
-      panel.style.transform = 'translateY(0px)';
+      panel.style.transition = 'transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 220ms ease-out';
+      panel.style.transform = 'translate3d(0,0,0)';
       panel.style.opacity = '1';
       if (storySwipeResetTimer) clearTimeout(storySwipeResetTimer);
       storySwipeResetTimer = setTimeout(function () {
         storySwipeResetTimer = null;
         if (state.storyViewer) clearStorySwipeUi(panel);
-      }, 200);
+      }, 280);
     }
     var active = document.activeElement;
     if (!active || active.id !== 'storyReplyInput') resumeStoryTimer();
@@ -1330,6 +1463,10 @@
     if (storySwipeResetTimer) {
       clearTimeout(storySwipeResetTimer);
       storySwipeResetTimer = null;
+    }
+    if (storySwipeCloseTimer) {
+      clearTimeout(storySwipeCloseTimer);
+      storySwipeCloseTimer = null;
     }
     storySwipe = null;
     state.storyViewer = null;
@@ -1902,39 +2039,97 @@
   }
 
   function renderPeople(root) {
+    var q = String(state.peopleQuery || '').trim();
+    if (!q && !state.recsLoaded && !state.recsBusy) loadRecommendations();
+    else if (q && !state.peopleLoaded && !state.peopleBusy) loadPeople();
     root.innerHTML =
-      '<div class="view-head"><h1>Люди</h1></div>' +
-      '<input class="social-input" id="peopleSearch" type="search" placeholder="Поиск по имени или нику" autocomplete="off" value="' + esc(state.peopleQuery) + '">' +
-      '<div class="social-list" id="peopleList">' + peopleRowsHtml() + '</div>';
-    if (!state.peopleLoaded && !state.peopleBusy) loadPeople();
+      '<div class="view-head"><h1>Рекомендации</h1></div>' +
+      '<div class="rec-search-bar">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.8 15.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
+        '<input class="rec-search-input" id="peopleSearch" type="search" placeholder="Поиск" autocomplete="off" autocapitalize="off" value="' + esc(state.peopleQuery) + '">' +
+      '</div>' +
+      '<div id="peopleList">' + peopleContentHtml() + '</div>';
+  }
+
+  function peopleContentHtml() {
+    var q = String(state.peopleQuery || '').trim();
+    if (q) return peopleRowsHtml();
+    return recommendationsHtml();
+  }
+
+  function renderPeopleList() {
+    var el = $('peopleList');
+    if (el) el.innerHTML = peopleContentHtml();
+    else if (state.view === 'people') render();
   }
 
   function peopleRowsHtml() {
-    if (!state.people.length) {
-      return '<div class="social-empty"><p class="hint">' + (state.peopleBusy ? 'Загружаем…' : (state.peopleQuery ? 'Никого не нашли' : 'Пока никого нет')) + '</p></div>';
+    var q = String(state.peopleQuery || '').trim();
+    if (state.peopleBusy && !state.people.length) {
+      return '<div class="social-center"><div class="progress-spinner"></div></div>';
     }
-    var html = '';
+    if (!state.people.length) {
+      return '<div class="social-empty"><p class="hint">' + (q ? 'Ничего не найдено' : 'Пока никого нет') + '</p></div>';
+    }
+    var html = '<div class="rec-list">';
     for (var i = 0; i < state.people.length; i++) html += personRow(state.people[i]);
-    return html;
+    return html + '</div>';
+  }
+
+  function followButtonHtml(p) {
+    var followState = state.follows[p.id] || '';
+    var label = followState === 'accepted' ? 'Вы подписаны' : (followState === 'pending' ? 'Заявка отправлена' : 'Подписаться');
+    var cls = 'rec-follow-btn' + (followState === 'accepted' ? ' followed' : (followState === 'pending' ? ' pending' : ''));
+    return '<button type="button" class="' + cls + '" data-act="follow" data-id="' + esc(p.id) + '">' + label + '</button>';
   }
 
   function personRow(p) {
-    var followState = state.follows[p.id] || '';
     var self = p.id === me.id;
-    var followLabel = followState === 'accepted' ? 'Вы подписаны' : (followState === 'pending' ? 'Заявка отправлена' : 'Подписаться');
-    return '<div class="card person-card">' +
-      '<button type="button" class="person-open" data-act="open-user" data-id="' + esc(p.id) + '">' +
+    return '<div class="rec-result-row">' +
+      '<button type="button" class="rec-result-open" data-act="open-user" data-id="' + esc(p.id) + '">' +
         avatarHtml(p, 'md') +
-        '<span class="person-text">' +
-          '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
-          '<span class="person-sub">@' + esc(p.nick) + (p.city ? ' · ' + esc(p.city) : '') + '</span>' +
-          '<span class="person-sub">' + esc(genderLabel(p.gender)) + '</span>' +
+        '<span class="rec-result-text">' +
+          '<span class="rec-result-nick">' + esc(p.nick || p.name) + '</span>' +
+          '<span class="rec-result-name">' + esc(p.name || '') + (p.city ? (p.name ? ' · ' : '') + esc(p.city) : '') + '</span>' +
         '</span>' +
       '</button>' +
-      (!self
-        ? '<button type="button" class="btn small' + (followState ? '' : ' gold') + '" data-act="follow" data-id="' + esc(p.id) + '">' + followLabel + '</button>'
-        : '') +
+      (!self ? followButtonHtml(p) : '') +
     '</div>';
+  }
+
+  function recCardHtml(p) {
+    var sub = p.followsYou
+      ? (p.gender === 'f' ? 'Подписана на вас' : 'Подписан на вас')
+      : 'Возможно, вы знакомы';
+    return '<div class="rec-card">' +
+      '<button type="button" class="rec-dismiss" data-act="dismiss-rec" data-id="' + esc(p.id) + '" aria-label="Скрыть рекомендацию">✕</button>' +
+      '<button type="button" class="rec-card-open" data-act="open-user" data-id="' + esc(p.id) + '">' +
+        '<span class="rec-card-avatar">' + avatarHtml(p, 'lg') + '</span>' +
+        '<span class="rec-card-nick">' + esc(p.nick || p.name) + '</span>' +
+        '<span class="rec-card-sub">' + esc(sub) + '</span>' +
+      '</button>' +
+      followButtonHtml(p) +
+    '</div>';
+  }
+
+  function recommendationsHtml() {
+    if (state.recsBusy && !state.recsLoaded) {
+      return '<div class="social-center"><div class="progress-spinner"></div></div>';
+    }
+    if (!state.recs.length) {
+      return '<div class="social-empty"><p class="hint">' + (state.recsBusy ? 'Загружаем…' : 'Пока нет рекомендаций. Загляните позже.') + '</p></div>';
+    }
+    var html = '<div class="recs-section">' +
+      '<h2 class="recs-title">Рекомендации для вас</h2>' +
+      '<div class="rec-cards">';
+    for (var i = 0; i < state.recs.length; i++) html += recCardHtml(state.recs[i]);
+    return html + '</div></div>';
+  }
+
+  function dismissRec(userId) {
+    if (!userId) return;
+    state.recs = (state.recs || []).filter(function (p) { return p && p.id !== userId; });
+    renderPeopleList();
   }
 
   function isStaff() {
@@ -1998,6 +2193,11 @@
       { v: 'followers', t: 'Только подписчики', d: 'Писать могут только подписчики' },
       { v: 'none', t: 'Никто', d: 'Личные сообщения отключены' }
     ];
+    var themeItems = [
+      { v: 'yahya', t: 'В стиле Яхья', d: 'Тёмно-зелёная тема с золотом' },
+      { v: 'dark', t: 'Тёмная', d: 'Нейтральная тёмная тема' },
+      { v: 'light', t: 'Белая', d: 'Светлая тема' }
+    ];
     var editHtml = '';
     if (edit) {
       editHtml = '<div class="form-stack profile-edit">' +
@@ -2045,6 +2245,10 @@
       '<div class="card">' +
         '<p class="eyebrow">Кто может писать мне</p>' +
         '<div class="settings-group">' + radioRows('dm', me.dm_policy, dmItems) + '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="eyebrow">Тема</p>' +
+        '<div class="settings-group">' + radioRows('theme', state.theme, themeItems) + '</div>' +
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Ещё</p>' +
@@ -2295,15 +2499,24 @@
       var m = state.messages[i];
       var mine = m.sender_id === me.id;
       var voice = parseVoiceMessage(m.text);
-      var content = voice
-        ? '<div class="voice-msg">' +
+      var forward = voice ? null : parseForwardMessage(m.text);
+      var content;
+      var bubbleExtra = '';
+      if (voice) {
+        content = '<div class="voice-msg">' +
             voicePlayButton(m.id, voice) +
             '<span class="voice-duration">' + esc(formatVoiceDuration(voice.duration)) + '</span>' +
-          '</div>'
-        : '<div class="bubble-text">' + esc(m.text) + '</div>';
+          '</div>';
+        bubbleExtra = ' voice-bubble';
+      } else if (forward) {
+        content = forwardMessageHtml(forward);
+        bubbleExtra = ' forward-bubble';
+      } else {
+        content = '<div class="bubble-text">' + esc(m.text) + '</div>';
+      }
       html += '<div class="bubble-row' + (mine ? ' mine' : '') + '">' +
         '<div class="bubble-col' + (mine ? ' mine' : '') + '">' +
-          '<div class="bubble' + (mine ? ' mine' : '') + (voice ? ' voice-bubble' : '') + '" data-msg="' + esc(m.id) + '">' +
+          '<div class="bubble' + (mine ? ' mine' : '') + bubbleExtra + '" data-msg="' + esc(m.id) + '">' +
             content +
             '<div class="bubble-time">' + esc(chatTime(m.created_at)) + '</div>' +
           '</div>' +
@@ -2763,32 +2976,100 @@
   }
 
   function loadPeople() {
+    var q = String(state.peopleQuery || '').trim().replace(/[,()*%\\]/g, ' ').trim();
     var seq = ++state.peopleSeq;
+    state.people = [];
     state.peopleBusy = true;
-    if (state.view === 'people') {
-      var current = $('peopleList');
-      if (current) current.innerHTML = peopleRowsHtml();
+    state.peopleLoaded = false;
+    if (state.view === 'people') renderPeopleList();
+    if (!q) {
+      state.peopleBusy = false;
+      state.peopleLoaded = true;
+      if (state.view === 'people') renderPeopleList();
+      return;
     }
-    var q = state.peopleQuery.trim().replace(/[,()*%\\]/g, ' ').trim();
-    var req = sb.from('social_profiles').select('id, nick, name, gender, city, avatar_url, is_private, is_admin, is_moderator');
-    if (q) req = req.or('nick.ilike.%' + q + '%,name.ilike.%' + q + '%');
-    req = req.order('created_at', { ascending: false }).limit(30);
-    req.then(function (res) {
-      if (seq !== state.peopleSeq) return;
-      state.peopleBusy = false;
-      state.peopleLoaded = true;
-      state.people = res.error ? [] : (res.data || []);
-      if (state.view === 'people') {
-        var list = $('peopleList');
-        if (list) list.innerHTML = peopleRowsHtml();
-        else render();
-      }
+    sb.from('social_profiles')
+      .select('id, nick, name, gender, city, avatar_url, is_private, is_admin, is_moderator')
+      .or('nick.ilike.%' + q + '%,name.ilike.%' + q + '%')
+      .order('created_at', { ascending: false })
+      .limit(30)
+      .then(function (res) {
+        if (seq !== state.peopleSeq) return;
+        state.peopleBusy = false;
+        state.peopleLoaded = true;
+        state.people = res && !res.error ? (res.data || []) : [];
+        if (state.view === 'people') renderPeopleList();
+      }).catch(function () {
+        if (seq !== state.peopleSeq) return;
+        state.peopleBusy = false;
+        state.peopleLoaded = true;
+        state.people = [];
+        if (state.view === 'people') renderPeopleList();
+      });
+  }
+
+  function loadRecommendations() {
+    if (!me || state.recsBusy) return;
+    var uid = me.id;
+    var seq = ++state.recsSeq;
+    state.recsBusy = true;
+    var qFollowing = sb.from('social_follows')
+      .select('following_id, status')
+      .eq('follower_id', uid)
+      .limit(500);
+    var qFollowers = sb.from('social_follows')
+      .select('follower_id')
+      .eq('following_id', uid)
+      .eq('status', 'accepted')
+      .limit(500);
+    Promise.all([qFollowing, qFollowers]).then(function (out) {
+      if (seq !== state.recsSeq || !me || me.id !== uid) return null;
+      var following = {};
+      var pending = {};
+      var nextFollows = {};
+      ((out[0] && out[0].data) || []).forEach(function (row) {
+        if (!row || !row.following_id) return;
+        var st = row.status || 'accepted';
+        nextFollows[row.following_id] = st;
+        if (st === 'accepted') following[row.following_id] = true;
+        else pending[row.following_id] = true;
+      });
+      if (out[0] && !out[0].error) state.follows = nextFollows;
+      var followers = {};
+      ((out[1] && out[1].data) || []).forEach(function (row) {
+        if (row && row.follower_id) followers[row.follower_id] = true;
+      });
+      return sb.from('social_profiles')
+        .select('id, nick, name, gender, city, avatar_url, is_private, created_at')
+        .neq('id', uid)
+        .order('created_at', { ascending: false })
+        .limit(100)
+        .then(function (res) {
+          if (seq !== state.recsSeq || !me || me.id !== uid) return;
+          var rows = res && !res.error ? (res.data || []) : [];
+          var list = [];
+          rows.forEach(function (p) {
+            if (!p || !p.id) return;
+            if (following[p.id] || pending[p.id]) return;
+            if (state.blocked && state.blocked[p.id]) return;
+            p.followsYou = !!followers[p.id];
+            list.push(p);
+          });
+          list.sort(function (a, b) {
+            if (a.followsYou !== b.followsYou) return a.followsYou ? -1 : 1;
+            return (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0);
+          });
+          state.recs = list.slice(0, 30);
+          state.recsLoaded = true;
+          state.recsBusy = false;
+          if (state.view === 'people' && !String(state.peopleQuery || '').trim()) renderPeopleList();
+        });
     }).catch(function () {
-      if (seq !== state.peopleSeq) return;
-      state.peopleBusy = false;
-      state.peopleLoaded = true;
-      state.people = [];
-      if (state.view === 'people') render();
+      if (seq !== state.recsSeq) return;
+      state.recsBusy = false;
+      state.recsLoaded = true;
+      state.recs = [];
+      if (state.view === 'people' && !String(state.peopleQuery || '').trim()) renderPeopleList();
     });
   }
 
@@ -3084,22 +3365,17 @@
     state.groupCreate = { name: '', selected: {}, people: [], loaded: false, busy: false };
     var gc = state.groupCreate;
     renderGroupCreateSheet();
-    sb.from('social_profiles')
-      .select('id, nick, name, gender, avatar_url')
-      .neq('id', me.id)
-      .order('nick', { ascending: true })
-      .limit(100)
-      .then(function (res) {
-        if (state.groupCreate !== gc) return;
-        gc.people = res && !res.error ? (res.data || []) : [];
-        gc.loaded = true;
-        renderGroupCreateSheet();
-      }).catch(function () {
-        if (state.groupCreate !== gc) return;
-        gc.people = [];
-        gc.loaded = true;
-        renderGroupCreateSheet();
-      });
+    loadMutualProfiles().then(function (people) {
+      if (state.groupCreate !== gc) return;
+      gc.people = people || [];
+      gc.loaded = true;
+      renderGroupCreateSheet();
+    }).catch(function () {
+      if (state.groupCreate !== gc) return;
+      gc.people = [];
+      gc.loaded = true;
+      renderGroupCreateSheet();
+    });
   }
 
   function selectedGroupCount(gc) {
@@ -3113,11 +3389,12 @@
     if (!gc) return;
     var html = '<div class="group-create">' +
       '<input class="social-input" id="groupNameInput" type="text" maxlength="60" placeholder="Название группы" autocomplete="off" value="' + esc(gc.name) + '">' +
-      '<p class="eyebrow" style="margin:4px 0 0">Участники</p>';
+      '<p class="eyebrow" style="margin:4px 0 0">Участники</p>' +
+      '<p class="hint" style="padding:0">Только взаимные подписки: кто подписан на вас и на кого подписаны вы.</p>';
     if (!gc.loaded) {
       html += '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
     } else if (!gc.people.length) {
-      html += '<p class="hint" style="padding:0">Пока нет других пользователей.</p>';
+      html += '<p class="hint" style="padding:0">Пока нет взаимных подписок — добавить в группу можно только тех, кто подписан на вас и на кого подписаны вы.</p>';
     } else {
       html += '<div class="group-pick-list">';
       for (var i = 0; i < gc.people.length; i++) {
@@ -3167,7 +3444,9 @@
       toast('Введите название группы');
       return;
     }
-    var memberIds = Object.keys(gc.selected).filter(function (uid) { return gc.selected[uid]; });
+    var allowed = {};
+    (gc.people || []).forEach(function (p) { if (p && p.id) allowed[p.id] = true; });
+    var memberIds = Object.keys(gc.selected).filter(function (uid) { return gc.selected[uid] && allowed[uid]; });
     if (memberIds.length < 2) {
       toast('Выберите хотя бы двух участников');
       return;
@@ -4368,10 +4647,7 @@
           state.userPosts = [];
           render();
         }
-        if (state.view === 'people') {
-          var list = $('peopleList');
-          if (list) list.innerHTML = peopleRowsHtml();
-        }
+        if (state.view === 'people') renderPeopleList();
         loadUserCounts(userId);
       }).catch(function () {});
     }
@@ -4416,6 +4692,7 @@
     if (me && me.id === id) return me;
     if (state.user && state.user.id === id) return state.user;
     if (state.chatOther && state.chatOther.id === id) return state.chatOther;
+    for (var r = 0; r < state.recs.length; r++) if (state.recs[r] && state.recs[r].id === id) return state.recs[r];
     for (var i = 0; i < state.people.length; i++) if (state.people[i].id === id) return state.people[i];
     var lists = [state.feed, state.profilePosts, state.userPosts];
     for (var l = 0; l < lists.length; l++) {
@@ -4522,6 +4799,9 @@
     if (sheet) sheet.hidden = true;
     if (state.storyCreate) resetStoryCreate();
     if (state.groupCreate) state.groupCreate = null;
+    forwardSeq++;
+    forwardPostId = null;
+    forwardPeople = {};
   }
 
   function postMenu(postId) {
@@ -4542,9 +4822,91 @@
         html += '<button type="button" class="settings-row" data-act="repost" data-id="' + esc(repostId) + '"><span>Репостнуть к себе</span><span class="value">›</span></button>';
       }
     }
+    html += '<button type="button" class="settings-row" data-act="forward-post" data-id="' + esc(post.id) + '"><span>Переслать</span><span class="value">›</span></button>';
     html += '<button type="button" class="settings-row" data-act="report-post" data-id="' + esc(post.id) + '"><span>Пожаловаться</span><span class="value">›</span></button>' +
       '<button type="button" class="settings-row" data-act="open-user" data-id="' + esc(post.authorId) + '"><span>Открыть профиль</span><span class="value">›</span></button>';
     openSheet(isRepost ? 'Репост' : 'Запись', html);
+  }
+
+  function openForwardSheet(postId) {
+    if (!me) return;
+    var post = getPost(postId);
+    if (!post) return;
+    forwardPostId = postId;
+    forwardPeople = {};
+    var seq = ++forwardSeq;
+    openSheet('Переслать публикацию', '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>');
+    loadMutualProfiles().then(function (people) {
+      if (seq !== forwardSeq) return;
+      var sheet = $('socialSheet');
+      var titleEl = $('socialSheetTitle');
+      if (!sheet || sheet.hidden || !titleEl || titleEl.textContent !== 'Переслать публикацию') return;
+      var list = people || [];
+      var map = {};
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id) map[list[i].id] = list[i];
+      }
+      forwardPeople = map;
+      var html = '<p class="hint" style="padding:0 0 8px">Пересылать можно только тем, кто подписан на вас и на кого подписаны вы.</p>';
+      if (!list.length) {
+        html += '<div class="social-empty"><p class="hint">Нет взаимных подписок.</p></div>';
+      } else {
+        html += '<div class="group-pick-list">';
+        for (var j = 0; j < list.length; j++) {
+          var p = list[j];
+          html += '<button type="button" class="group-pick-row forward-row" data-act="forward-to" data-id="' + esc(p.id) + '">' +
+            avatarHtml(p, 'sm') +
+            '<span class="group-pick-text">' +
+              '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
+              '<span class="person-sub">@' + esc(p.nick) + '</span>' +
+            '</span>' +
+            '<span class="forward-send-label">Отправить</span>' +
+          '</button>';
+        }
+        html += '</div>';
+      }
+      openSheet('Переслать публикацию', html);
+    }).catch(function () {
+      if (seq !== forwardSeq) return;
+      openSheet('Переслать публикацию', '<div class="social-empty"><p class="hint">Не удалось загрузить список.</p></div>');
+    });
+  }
+
+  function sendForward(recipientId) {
+    if (!me || !recipientId || forwardBusy) return;
+    var recipient = forwardPeople[recipientId];
+    if (!recipient) return;
+    var post = getPost(forwardPostId);
+    if (!post) {
+      toast('Публикация не найдена');
+      return;
+    }
+    var marker = buildForwardText(post);
+    forwardBusy = true;
+    var seq = forwardSeq;
+    ensureConversation(recipientId).then(function (convId) {
+      return sb.from('social_messages').insert({
+        conversation_id: convId,
+        sender_id: me.id,
+        text: marker
+      });
+    }).then(function (res) {
+      forwardBusy = false;
+      if (res && res.error) {
+        var em = res.error.message || '';
+        if (/row-level security/i.test(em)) toast('Пользователь ограничил личные сообщения');
+        else toast('Не удалось переслать публикацию');
+        return;
+      }
+      var name = recipient.name || (recipient.nick ? '@' + recipient.nick : 'получателю');
+      toast('Переслано: ' + name);
+      if (forwardSeq === seq) closeSheet();
+    }).catch(function (err) {
+      forwardBusy = false;
+      var msg = err && err.message ? err.message : '';
+      if (/row-level security/i.test(msg)) toast('Пользователь ограничил личные сообщения');
+      else toast('Не удалось переслать публикацию');
+    });
   }
 
   function openEditPost(postId) {
@@ -5306,9 +5668,119 @@
     return { duration: isFinite(duration) && duration > 0 ? duration : 1, url: src };
   }
 
+  function parseForwardMessage(text) {
+    var s = String(text || '');
+    if (s.indexOf(FORWARD_PREFIX) !== 0) return null;
+    try {
+      var d = JSON.parse(s.slice(FORWARD_PREFIX.length));
+      if (!d || typeof d !== 'object') return null;
+      var a = d.a && typeof d.a === 'object' ? d.a : {};
+      var poll = null;
+      if (d.p && typeof d.p === 'object' && d.p.q) {
+        poll = {
+          question: String(d.p.q).slice(0, 200),
+          options: Array.isArray(d.p.o) ? d.p.o.filter(function (x) { return typeof x === 'string'; }).slice(0, 4).map(function (x) { return x.slice(0, 100); }) : []
+        };
+      }
+      var images = Array.isArray(d.i)
+        ? d.i.filter(function (x) { return typeof x === 'string' && /^https?:\/\//i.test(x); }).slice(0, MAX_PHOTOS)
+        : [];
+      return {
+        author: {
+          name: typeof a.n === 'string' ? a.n.slice(0, 60) : '',
+          nick: typeof a.k === 'string' ? a.k.slice(0, 24) : '',
+          gender: a.g === 'f' ? 'f' : 'm',
+          avatar_url: typeof a.u === 'string' ? a.u : ''
+        },
+        text: typeof d.t === 'string' ? d.t.slice(0, 4000) : '',
+        poll: poll,
+        images: images,
+        videoUrl: typeof d.v === 'string' && /^https?:\/\//i.test(d.v) ? d.v : ''
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function buildForwardText(post) {
+    var a = post.author || {};
+    var author = {
+      n: String(a.name || '').slice(0, 60),
+      k: String(a.nick || '').slice(0, 24),
+      g: a.gender === 'f' ? 'f' : 'm',
+      u: String(a.avatar_url || '')
+    };
+    var images = (post.images && post.images.length ? post.images : (post.imageUrl ? [post.imageUrl] : []))
+      .filter(function (u) { return typeof u === 'string' && /^https?:\/\//i.test(u); })
+      .slice(0, MAX_PHOTOS);
+    var poll = null;
+    if (post.poll && post.poll.question) {
+      poll = {
+        q: String(post.poll.question).slice(0, 200),
+        o: (post.poll.options || []).filter(function (x) { return typeof x === 'string'; }).slice(0, 4).map(function (x) { return x.slice(0, 100); })
+      };
+    }
+    var videoUrl = post.videoUrl && /^https?:\/\//i.test(post.videoUrl) ? String(post.videoUrl).slice(0, 500) : '';
+    var fullText = String(post.text || '');
+    var lengths = [1500, 800, 400, 150, 0];
+    for (var i = 0; i < lengths.length; i++) {
+      var payload = { a: author, t: fullText.slice(0, lengths[i]), p: poll, i: images, v: videoUrl };
+      var marker = FORWARD_PREFIX + JSON.stringify(payload);
+      if (marker.length <= 4000) return marker;
+    }
+    var minimal = { a: author, t: fullText.slice(0, 1500), p: null, i: [], v: '' };
+    var m2 = FORWARD_PREFIX + JSON.stringify(minimal);
+    if (m2.length > 4000) {
+      minimal.t = fullText.slice(0, 500);
+      m2 = FORWARD_PREFIX + JSON.stringify(minimal);
+    }
+    return m2;
+  }
+
+  function forwardMessageHtml(f) {
+    var a = f.author || {};
+    var html = '<div class="forward-card">' +
+      '<p class="forward-label">Пересланная публикация</p>' +
+      '<div class="forward-author">' +
+        avatarHtml({ nick: a.nick, name: a.name, gender: a.gender, avatar_url: a.avatar_url }, 'sm') +
+        '<span class="forward-author-text">' +
+          '<span class="forward-name">' + esc(a.name || a.nick || 'Автор') + '</span>' +
+          (a.nick ? '<span class="forward-nick">@' + esc(a.nick) + '</span>' : '') +
+        '</span>' +
+      '</div>';
+    if (f.text) html += '<div class="forward-text">' + esc(f.text) + '</div>';
+    if (f.poll) {
+      html += '<div class="forward-poll"><div class="forward-poll-q">Опрос: ' + esc(f.poll.question) + '</div>';
+      for (var pi = 0; pi < f.poll.options.length; pi++) {
+        html += '<div class="forward-poll-opt">• ' + esc(f.poll.options[pi]) + '</div>';
+      }
+      html += '</div>';
+    }
+    if (f.videoUrl) {
+      html += '<video class="forward-video" src="' + esc(f.videoUrl) + '" controls playsinline preload="metadata"></video>';
+    }
+    if (f.images && f.images.length) {
+      html += '<div class="forward-photos count-' + f.images.length + '">';
+      for (var i = 0; i < f.images.length; i++) {
+        html += '<button type="button" class="forward-photo-btn" data-act="open-photo" data-url="' + esc(f.images[i]) + '" aria-label="Открыть фото"><img src="' + esc(f.images[i]) + '" alt="Фото" loading="lazy"></button>';
+      }
+      html += '</div>';
+    }
+    if (!f.text && !f.poll && !f.videoUrl && !(f.images && f.images.length)) {
+      html += '<div class="forward-text">Публикация</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   function messagePreview(text) {
     var voice = parseVoiceMessage(text);
     if (voice) return 'Голосовое сообщение · ' + formatVoiceDuration(voice.duration);
+    var forward = parseForwardMessage(text);
+    if (forward) {
+      var snippet = forward.text ? forward.text.replace(/\s+/g, ' ').trim().slice(0, 50) : '';
+      return 'Пересланная публикация' + (snippet ? ': ' + snippet : '');
+    }
     return String(text || '');
   }
 
@@ -5973,7 +6445,18 @@
       render();
       if (!state.feedBusy) loadFeed(true);
     } else if (tab === 'people') {
+      state.peopleQuery = '';
+      state.people = [];
       state.peopleLoaded = false;
+      state.peopleBusy = false;
+      state.peopleSeq++;
+      state.recsLoaded = false;
+      state.recsBusy = false;
+      state.recsSeq++;
+      if (onInput.peopleTimer) {
+        clearTimeout(onInput.peopleTimer);
+        onInput.peopleTimer = null;
+      }
       render();
     } else if (tab === 'chats') {
       state.chatsLoaded = false;
@@ -5989,6 +6472,73 @@
     } else {
       render();
     }
+  }
+
+  function goToFeed() {
+    if (!session || !me || !state.ready) return false;
+    if (state.view === 'feed') return false;
+    stopChatPolling();
+    closeSheet();
+    state.notifUnread = {};
+    pendingPostFocus = null;
+    state.profileEdit = false;
+    state.view = 'feed';
+    state.storiesLoaded = false;
+    render();
+    if (!state.feedBusy) loadFeed(true);
+    return true;
+  }
+
+  function socialHandleBack() {
+    var pv = $('photoViewer');
+    if (pv && !pv.hidden) { closePhotoViewer(); return true; }
+    if (state.storyViewer) { closeStoryViewer(); return true; }
+    var sheet = $('socialSheet');
+    if (sheet && !sheet.hidden) { closeSheet(); return true; }
+    if (!session || !me || !state.ready) return false;
+    if (state.view === 'feed') return false;
+    return goToFeed();
+  }
+
+  function onPageSwipeDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (ev.isPrimary === false) return;
+    if (!session || !me || !state.ready) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('input, textarea, select, .sheet-backdrop, .photo-viewer, .post-carousel-track, .rec-cards, .chat-composer, .story-reply')) return;
+    pageSwipe = {
+      id: ev.pointerId,
+      startX: ev.clientX || 0,
+      startY: ev.clientY || 0,
+      startAt: Date.now()
+    };
+  }
+
+  function onPageSwipeUp(ev) {
+    var ps = pageSwipe;
+    if (!ps || ev.pointerId !== ps.id) return;
+    pageSwipe = null;
+    var dx = (ev.clientX || 0) - ps.startX;
+    var dy = (ev.clientY || 0) - ps.startY;
+    if (dx > -70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    if (Date.now() - ps.startAt > 1000) return;
+    if (state.storyViewer) {
+      if (storySwipeCloseTimer) return;
+      storySwipeGuardUntil = Date.now() + 400;
+      closeStoryViewer();
+      return;
+    }
+    var sheet = $('socialSheet');
+    if (sheet && !sheet.hidden) return;
+    if (state.view !== 'feed') {
+      storySwipeGuardUntil = Date.now() + 400;
+      goToFeed();
+    }
+  }
+
+  function onPageSwipeCancel(ev) {
+    if (pageSwipe && ev.pointerId === pageSwipe.id) pageSwipe = null;
   }
 
   // MARK: - Уведомления
@@ -6869,6 +7419,8 @@
     if (act === 'send-comment') { sendComment(id); return; }
     if (act === 'delete-comment') { deleteComment(id, postId); return; }
     if (act === 'post-menu') { postMenu(id); return; }
+    if (act === 'forward-post') { openForwardSheet(id); return; }
+    if (act === 'forward-to') { sendForward(id); return; }
     if (act === 'edit-post') { openEditPost(id); return; }
     if (act === 'save-post-edit') { savePostEdit(id); return; }
     if (act === 'cancel-post-edit') { closeSheet(); return; }
@@ -6878,6 +7430,7 @@
     if (act === 'report-send') { sendReport(el.getAttribute('data-kind'), id, el.getAttribute('data-reason')); return; }
     if (act === 'open-user') { openUser(id); return; }
     if (act === 'follow') { toggleFollow(id); return; }
+    if (act === 'dismiss-rec') { dismissRec(id); return; }
     if (act === 'open-chat-user') { openChatWithUser(id); return; }
     if (act === 'user-menu') { userMenu(id); return; }
     if (act === 'block-user') { blockUser(id); return; }
@@ -6944,6 +7497,11 @@
     if (act === 'dm') {
       var d = el.getAttribute('data-v');
       if (d && d !== me.dm_policy) updateMe({ dm_policy: d }, 'Настройка сохранена');
+      return;
+    }
+    if (act === 'theme') {
+      var th = el.getAttribute('data-v');
+      if (th === 'dark' || th === 'light' || th === 'yahya') setTheme(th);
       return;
     }
     if (act === 'edit-profile') { state.view = 'settings'; state.profileEdit = true; render(); return; }
@@ -7026,12 +7584,26 @@
     }
     if (t.id === 'peopleSearch') {
       state.peopleQuery = t.value;
+      state.peopleSeq++;
       clearTimeout(onInput.peopleTimer);
-      onInput.peopleTimer = setTimeout(function () {
+      onInput.peopleTimer = null;
+      var pq = t.value.trim();
+      if (!pq) {
+        state.people = [];
+        state.peopleBusy = false;
         state.peopleLoaded = true;
-        state.peopleBusy = true;
+        if (!state.recsLoaded && !state.recsBusy) loadRecommendations();
+        renderPeopleList();
+        return;
+      }
+      state.people = [];
+      state.peopleBusy = true;
+      state.peopleLoaded = false;
+      renderPeopleList();
+      onInput.peopleTimer = setTimeout(function () {
+        onInput.peopleTimer = null;
         loadPeople();
-      }, 350);
+      }, 300);
       return;
     }
   }
@@ -7077,6 +7649,9 @@
     document.addEventListener('pointermove', onStorySwipeMove);
     document.addEventListener('pointerup', onStorySwipeUp);
     document.addEventListener('pointercancel', onStorySwipeCancel);
+    document.addEventListener('pointerdown', onPageSwipeDown);
+    document.addEventListener('pointerup', onPageSwipeUp);
+    document.addEventListener('pointercancel', onPageSwipeCancel);
     document.addEventListener('contextmenu', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
@@ -7261,6 +7836,8 @@
   }
 
   function init() {
+    applyTheme(readTheme());
+    window.yahyaSocialBack = socialHandleBack;
     bindGlobal();
     pendingCommunity = readPendingCommunity();
     bootSocial();
