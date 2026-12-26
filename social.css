@@ -2666,12 +2666,14 @@ html[data-theme="dark"] {
   --bg: #0b0c0e;
   --panel: #15171b;
   --panel-soft: #1d2026;
-  --gold: #e9c375;
-  --gold-soft: rgba(233, 195, 117, 0.14);
+  --gold: #ffffff;
+  --gold-soft: rgba(255, 255, 255, 0.14);
+  --gold-soft-strong: rgba(255, 255, 255, 0.28);
+  --on-gold: #000000;
   --emerald: #37a376;
-  --text: #f4f4f5;
-  --muted: rgba(244, 244, 245, 0.62);
-  --line: rgba(255, 255, 255, 0.12);
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.78);
+  --line: rgba(255, 255, 255, 0.14);
   --danger: #e07a6a;
   color-scheme: dark;
 }
@@ -2742,12 +2744,14 @@ html[data-theme="light"] {
   --bg: #f4f5f7;
   --panel: #ffffff;
   --panel-soft: #eef0f4;
-  --gold: #a66f12;
-  --gold-soft: rgba(166, 111, 18, 0.12);
+  --gold: #000000;
+  --gold-soft: rgba(0, 0, 0, 0.08);
+  --gold-soft-strong: rgba(0, 0, 0, 0.16);
+  --on-gold: #ffffff;
   --emerald: #1c8a5a;
-  --text: #12161b;
-  --muted: rgba(18, 22, 27, 0.6);
-  --line: rgba(18, 22, 27, 0.12);
+  --text: #000000;
+  --muted: rgba(0, 0, 0, 0.72);
+  --line: rgba(0, 0, 0, 0.14);
   --danger: #c0392b;
   color-scheme: light;
 }
@@ -2982,4 +2986,276 @@ html[data-theme="light"] .photo-viewer-close {
   text-align: center;
   line-height: 1.4;
   border-radius: 18px;
+}
+
+
+/* Монохромные тёмная и белая темы: белые элементы и текст на тёмном, чёрные на светлом */
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .btn {
+  background: transparent;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .btn.gold {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .btn.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .btn.gold.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .icon-btn {
+  background: transparent;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .icon-btn.plain {
+  background: transparent;
+  border-color: transparent;
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .icon-btn.active {
+  background: var(--gold-soft-strong);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.social-steps, .profile-bio, .admin-row-title, .post-author, .chat-peer, .chat-row, .settings-row, .radio-row, .account-row, .group-pick-row, .notif-row, .search-post-row, .search-person-row, .mention-row, .rec-card-open, .rec-result-open) {
+  color: var(--text);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.link-btn, .back-btn, .mention-link, .social-info, .social-error, .post-action, .post-action.liked, .post-action.saved, .rec-dismiss, .settings-row .value, .account-row .value, .bookmark-remove, .poll-pct, .group-msg-name, .forward-label, .forward-send-label, .repost-label, .radio-row.selected, .radio-row.selected .radio-desc, .group-pick-check, .social-brand-sub, .eyebrow, .social-steps a, .hint a) {
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .tab {
+  color: var(--muted);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .tab.active {
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.social-input, .social-textarea, .rec-search-input):focus {
+  border-color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.avatar-m, .avatar-f, .group-avatar, .pill, .pill-admin, .pill-mod) {
+  background: var(--gold-soft);
+  border-color: var(--line);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .bubble.mine {
+  background: var(--gold-soft);
+  border-color: var(--line);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .notif-row.unread {
+  border-color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .post-card.post-focus {
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .poll-radio {
+  border-color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .poll-fill {
+  background: var(--gold-soft);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .poll-result.mine .poll-fill {
+  background: var(--gold-soft-strong);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .poll-result.mine {
+  border-color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .reaction-chip.mine {
+  border-color: var(--gold);
+  background: var(--gold-soft-strong);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .reaction-option.selected {
+  border-color: var(--gold);
+  background: var(--gold-soft-strong);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .voice-play {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .voice-play.playing {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .account-row.current {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .group-pick-check {
+  border-color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .mention-row:active {
+  background: var(--gold-soft);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .group-pick-row.selected {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .group-pick-row.selected .group-pick-check {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .radio-row.selected {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .story-ring,
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .story-ring.empty {
+  background: var(--line);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .story-ring.unseen {
+  background: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .story-create-photo {
+  background: transparent;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.notif-badge, .unread-badge, .story-plus) {
+  background: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .notif-badge,
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .story-plus {
+  border-color: var(--panel);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .rec-follow-btn {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) :is(.rec-follow-btn.followed, .rec-follow-btn.pending) {
+  background: transparent;
+  border-color: var(--line);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .rec-follow-btn.followed {
+  color: var(--text);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .rec-follow-btn.pending {
+  color: var(--muted);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .segmented button.active {
+  background: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .post-video-play {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--on-gold);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .post-carousel-dot.active {
+  background: #ffffff;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) :is(#socialApp, #socialSheet) .icon-btn.plain.compose-remove {
+  background: rgba(5, 21, 15, 0.75);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] :is(#socialApp, #socialSheet) .switch {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme="dark"] :is(#socialApp, #socialSheet) .switch::after {
+  background: #ffffff;
+}
+
+html[data-theme="dark"] :is(#socialApp, #socialSheet) .switch.on {
+  background: #ffffff;
+}
+
+html[data-theme="dark"] :is(#socialApp, #socialSheet) .switch.on::after {
+  background: #000000;
+}
+
+html[data-theme="light"] :is(#socialApp, #socialSheet) .switch {
+  background: rgba(0, 0, 0, 0.22);
+}
+
+html[data-theme="light"] :is(#socialApp, #socialSheet) .switch::after {
+  background: #000000;
+}
+
+html[data-theme="light"] :is(#socialApp, #socialSheet) .switch.on {
+  background: #000000;
+}
+
+html[data-theme="light"] :is(#socialApp, #socialSheet) .switch.on::after {
+  background: #ffffff;
+}
+
+/* Просмотр историй всегда на тёмном фоне — текст и кнопки белые */
+html:is([data-theme="dark"], [data-theme="light"]) .story-viewer :is(.story-text-card, .story-caption, .story-close, .story-viewer-name, .story-views, .story-viewer-time, .story-reply-input) {
+  color: #ffffff;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .btn.gold {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .icon-btn.plain {
+  color: #ffffff;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .progress-sub {
+  color: var(--muted);
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .progress-spinner {
+  border-color: var(--line);
+  border-top-color: var(--gold);
 }
