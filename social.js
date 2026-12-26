@@ -50,7 +50,8 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor"/></svg>',
     pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/></svg>',
     bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
-    bookmarkFilled: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>'
+    bookmarkFilled: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2 15 22l-4-9-9-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   };
 
   var sb = null;
@@ -2107,6 +2108,7 @@
       '<div class="post-actions">' +
         '<button type="button" class="post-action' + (liked ? ' liked' : '') + '" data-act="like" data-id="' + esc(post.id) + '" aria-label="Нравится">' + (liked ? ICON.heartFilled : ICON.heart) + '<span>' + (post.likeIds.length ? post.likeIds.length : '') + '</span></button>' +
         '<button type="button" class="post-action" data-act="comments" data-id="' + esc(post.id) + '" aria-label="Комментарии">' + ICON.comment + '<span>' + (post.commentsCount ? post.commentsCount : '') + '</span></button>' +
+        '<button type="button" class="post-action" data-act="forward-post" data-id="' + esc(post.id) + '" aria-label="Переслать">' + ICON.share + '</button>' +
         (!mine && repostTarget
           ? '<button type="button" class="post-action" data-act="repost" data-id="' + esc(repostTarget) + '" aria-label="Репост">' + ICON.repost + '</button>'
           : '') +
@@ -5100,7 +5102,6 @@
         html += '<button type="button" class="settings-row" data-act="repost" data-id="' + esc(repostId) + '"><span>Репостнуть к себе</span><span class="value">›</span></button>';
       }
     }
-    html += '<button type="button" class="settings-row" data-act="forward-post" data-id="' + esc(post.id) + '"><span>Переслать</span><span class="value">›</span></button>';
     html += '<button type="button" class="settings-row" data-act="report-post" data-id="' + esc(post.id) + '"><span>Пожаловаться</span><span class="value">›</span></button>' +
       '<button type="button" class="settings-row" data-act="open-user" data-id="' + esc(post.authorId) + '"><span>Открыть профиль</span><span class="value">›</span></button>';
     openSheet(isRepost ? 'Репост' : 'Запись', html);
