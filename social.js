@@ -27,6 +27,8 @@
   var GROUP_LEAVE_PREFIX = '[[gleave]]';
   var GROUP_MSG_PREFIX = '[[gmsg]]';
   var GROUP_TEXT_MAX = 980;
+  var PHOTO_MARK = '\n[[photos]]';
+  var MAX_PHOTOS = 4;
 
   var ICON = {
     heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9.5A4.2 4.2 0 0 1 12 7.8 4.2 4.2 0 0 1 19 10.5C19 15.7 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
@@ -93,7 +95,7 @@
     signupGender: '',
     recoveryMode: false,
     composeText: '',
-    composeImage: null,
+    composeImages: [],
     composeVideo: null,
     composePoll: null,
     composeBusy: false,
@@ -603,6 +605,7 @@
     state.storiesSeq = 0;
     resetStoryCreate();
     hideStoryViewer();
+    closePhotoViewer();
     storyReplyBusy = false;
     state.commentsOpen = {};
     state.comments = {};
@@ -645,7 +648,14 @@
     state.userPostsBusy = false;
     state.userPostsLoaded = false;
     state.composeText = '';
-    state.composeImage = null;
+    if (state.composeImages && state.composeImages.length) {
+      state.composeImages.forEach(function (img) {
+        if (img && img.url) {
+          try { URL.revokeObjectURL(img.url); } catch (e) {}
+        }
+      });
+    }
+    state.composeImages = [];
     state.composeVideo = null;
     state.composePoll = null;
     state.composeBusy = false;
@@ -1512,12 +1522,21 @@
   }
 
   function renderFeed(root) {
+    var composePhotos = '';
+    if (state.composeImages && state.composeImages.length) {
+      composePhotos = '<div class="compose-photos">';
+      for (var ci = 0; ci < state.composeImages.length; ci++) {
+        composePhotos += '<div class="compose-photo-item">' +
+          '<img src="' + esc(state.composeImages[ci].url) + '" alt="Фото">' +
+          '<button type="button" class="icon-btn plain compose-remove" data-act="remove-compose-image" data-v="' + ci + '" aria-label="Убрать фото">✕</button>' +
+        '</div>';
+      }
+      composePhotos += '</div><p class="hint" style="padding:0">Фото: ' + state.composeImages.length + ' из ' + MAX_PHOTOS + '</p>';
+    }
     var composer = '<div class="card social-composer">' +
         '<p class="eyebrow">Новая запись</p>' +
         '<textarea class="social-textarea" id="composeText" placeholder="Чем поделитесь?" maxlength="4000">' + esc(state.composeText) + '</textarea>' +
-        (state.composeImage
-          ? '<div class="compose-photo"><img src="' + esc(state.composeImage.url) + '" alt="Фото"><button type="button" class="icon-btn plain compose-remove" data-act="remove-compose-image" aria-label="Убрать фото">✕</button></div>'
-          : '') +
+        composePhotos +
         (state.composeVideo
           ? '<div class="compose-photo compose-video"><video class="compose-video-el" src="' + esc(state.composeVideo.url) + '" controls playsinline preload="metadata"></video><button type="button" class="icon-btn plain compose-remove" data-act="remove-compose-video" aria-label="Убрать видео">✕</button></div>'
           : '') +
@@ -1540,6 +1559,7 @@
       }
     }
     root.innerHTML = storiesRailHtml() + composer + '<div class="social-list">' + list + '</div>';
+    bindCarousels(root);
     if (!state.storiesLoaded && !state.storiesBusy) loadStories();
     if (pendingPostFocus) {
       var focusId = pendingPostFocus;
@@ -1591,10 +1611,67 @@
         '<button type="button" class="post-video-play" data-act="play-video" aria-label="Воспроизвести">▶</button>' +
       '</div>';
     }
-    if (post.imageUrl) {
-      return '<img class="post-image" src="' + esc(post.imageUrl) + '" alt="Фото" loading="lazy">';
+    var images = post.images && post.images.length ? post.images : (post.imageUrl ? [post.imageUrl] : []);
+    if (!images.length) return '';
+    if (images.length === 1) {
+      return '<button type="button" class="post-image-btn" data-act="open-photo" data-url="' + esc(images[0]) + '" aria-label="Открыть фото">' +
+        '<img class="post-image" src="' + esc(images[0]) + '" alt="Фото" loading="lazy">' +
+      '</button>';
     }
-    return '';
+    var slides = '';
+    var dots = '';
+    for (var i = 0; i < images.length; i++) {
+      slides += '<button type="button" class="post-carousel-slide" data-act="open-photo" data-url="' + esc(images[i]) + '" aria-label="Открыть фото ' + (i + 1) + '">' +
+        '<img class="post-image" src="' + esc(images[i]) + '" alt="Фото ' + (i + 1) + '" loading="lazy">' +
+      '</button>';
+      dots += '<span class="post-carousel-dot' + (i === 0 ? ' active' : '') + '"></span>';
+    }
+    return '<div class="post-carousel">' +
+      '<div class="post-carousel-track">' + slides + '</div>' +
+      '<div class="post-carousel-dots" aria-hidden="true">' + dots + '</div>' +
+    '</div>';
+  }
+
+  function bindCarousels(root) {
+    if (!root || !root.querySelectorAll) return;
+    var tracks = root.querySelectorAll('.post-carousel-track');
+    for (var i = 0; i < tracks.length; i++) {
+      (function (track) {
+        if (track.getAttribute('data-bound')) return;
+        track.setAttribute('data-bound', '1');
+        var update = function () {
+          var w = track.clientWidth || 1;
+          var idx = Math.round(track.scrollLeft / w);
+          var wrap = track.parentNode;
+          if (!wrap) return;
+          var dots = wrap.querySelectorAll('.post-carousel-dot');
+          for (var d = 0; d < dots.length; d++) {
+            dots[d].classList.toggle('active', d === idx);
+          }
+        };
+        track.addEventListener('scroll', update, { passive: true });
+      })(tracks[i]);
+    }
+  }
+
+  function openPhotoViewer(url) {
+    if (!url) return;
+    var pv = $('photoViewer');
+    if (!pv) return;
+    pv.innerHTML = '<div class="photo-viewer-panel">' +
+      '<button type="button" class="icon-btn plain photo-viewer-close" data-act="close-photo" aria-label="Закрыть">✕</button>' +
+      '<img class="photo-viewer-img" src="' + esc(url) + '" alt="Фото">' +
+    '</div>';
+    pv.hidden = false;
+    document.body.classList.add('photo-open');
+  }
+
+  function closePhotoViewer() {
+    var pv = $('photoViewer');
+    if (!pv || pv.hidden) return;
+    pv.hidden = true;
+    pv.innerHTML = '';
+    document.body.classList.remove('photo-open');
   }
 
   function votesWord(n) {
@@ -1796,6 +1873,7 @@
         '<p class="eyebrow">Мои записи</p>' +
         '<div class="social-list">' + postsHtml + '</div>' +
       '</div>';
+    bindCarousels(root);
     if (!state.profilePostsLoaded && !state.profilePostsBusy) loadProfilePosts();
   }
 
@@ -1975,6 +2053,7 @@
           : (!allowed ? '<p class="hint">' + esc(dmHint(u)) + '</p>' : '')) +
       '</div>' +
       '<div class="social-list">' + postsHtml + '</div>';
+    bindCarousels(root);
     if (state.user && !state.userPostsLoaded && !state.userPostsBusy) {
       if (!canView) state.userPostsLoaded = true;
       else loadUserPosts();
@@ -2190,6 +2269,11 @@
     }
     var media = row.image_url || '';
     var isVideo = isVideoUrl(media);
+    var images = [];
+    if (!isVideo) {
+      if (parsedPost.photos && parsedPost.photos.length) images = parsedPost.photos.slice(0, MAX_PHOTOS);
+      else if (media) images = [media];
+    }
     var pollVotes = [];
     var pollMyVote = -1;
     var commentCount = 0;
@@ -2225,7 +2309,10 @@
       pollSuffix: parsedPost.pollSuffix,
       pollVotes: pollVotes,
       pollMyVote: pollMyVote,
-      imageUrl: isVideo ? '' : media,
+      imageUrl: images[0] || '',
+      images: images,
+      photos: parsedPost.photos || [],
+      photosSuffix: parsedPost.photosSuffix || '',
       videoUrl: isVideo ? media : '',
       repostOf: row.repost_of || null,
       repostAuthor: repostAuthor,
@@ -2275,10 +2362,34 @@
     return { text: clean, poll: poll, pollSuffix: suffix };
   }
 
+  function parsePhotosContent(text) {
+    var s = String(text || '');
+    var idx = s.indexOf(PHOTO_MARK);
+    if (idx === -1) return { text: s, photos: [], photosSuffix: '' };
+    var clean = s.slice(0, idx);
+    var suffix = s.slice(idx);
+    var photos = [];
+    try {
+      var data = JSON.parse(s.slice(idx + PHOTO_MARK.length));
+      if (Array.isArray(data)) {
+        photos = data.filter(function (x) { return typeof x === 'string' && /^https?:\/\//i.test(x); }).slice(0, MAX_PHOTOS);
+      }
+    } catch (e) { photos = []; }
+    return { text: clean, photos: photos, photosSuffix: suffix };
+  }
+
   function parsePostText(raw) {
     var ed = parseEditedText(raw);
     var po = parsePollContent(ed.text);
-    return { text: po.text, edited: ed.edited, poll: po.poll, pollSuffix: po.pollSuffix };
+    var ph = parsePhotosContent(po.text);
+    return {
+      text: ph.text,
+      edited: ed.edited,
+      poll: po.poll,
+      pollSuffix: po.pollSuffix,
+      photos: ph.photos,
+      photosSuffix: ph.photosSuffix
+    };
   }
 
   var POST_FIELDS = 'id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url), social_likes(user_id), social_comments(id, author_id, text, created_at)';
@@ -3848,8 +3959,12 @@
         }
         hideSocialProgress();
         if (state.composeVideo && state.composeVideo.url) URL.revokeObjectURL(state.composeVideo.url);
-        if (state.composeImage && state.composeImage.url) URL.revokeObjectURL(state.composeImage.url);
-        state.composeImage = null;
+        if (state.composeImages && state.composeImages.length) {
+          state.composeImages.forEach(function (img) {
+            if (img && img.url) URL.revokeObjectURL(img.url);
+          });
+        }
+        state.composeImages = [];
         var seconds = meta.duration > 0 ? Math.min(meta.duration, VIDEO_MAX_SECONDS) : VIDEO_MAX_SECONDS;
         state.composeVideo = {
           blob: blob,
@@ -3895,9 +4010,16 @@
         toast('Не удалось загрузить фото');
       });
     } else if (target === 'compose') {
+      if (state.composeImages.length >= MAX_PHOTOS) {
+        toast('Можно прикрепить не больше ' + MAX_PHOTOS + ' фото');
+        return;
+      }
       compressImage(file, 1600, 0.85).then(function (blob) {
-        if (state.composeImage && state.composeImage.url) URL.revokeObjectURL(state.composeImage.url);
-        state.composeImage = { blob: blob, url: URL.createObjectURL(blob) };
+        if (state.composeImages.length >= MAX_PHOTOS) {
+          toast('Можно прикрепить не больше ' + MAX_PHOTOS + ' фото');
+          return;
+        }
+        state.composeImages.push({ blob: blob, url: URL.createObjectURL(blob) });
         render();
       }).catch(function () {
         toast('Не удалось прочитать фото');
@@ -3940,36 +4062,35 @@
       }
       poll = { q: pq.slice(0, 200), o: opts };
     }
-    if (!text && !state.composeImage && !state.composeVideo && !poll) {
+    if (!text && !state.composeImages.length && !state.composeVideo && !poll) {
       toast('Напишите что-нибудь или добавьте фото или видео');
       return;
     }
-    var textToStore = text;
-    if (poll) {
-      var pollSuffix = POLL_MARK + JSON.stringify(poll);
-      var maxText = Math.max(0, 4000 - pollSuffix.length);
-      textToStore = text.slice(0, maxText) + pollSuffix;
-    }
+    var pollSuffix = poll ? POLL_MARK + JSON.stringify(poll) : '';
     state.composeBusy = true;
     render();
-    var imageUrl = null;
     var videoUrl = null;
+    var photoUrls = [];
     var chain = Promise.resolve();
-    if (state.composeImage) {
+    state.composeImages.forEach(function (img) {
       chain = chain.then(function () {
-        return uploadImage(state.composeImage.blob, 'posts').then(function (url) { imageUrl = url; });
+        return uploadImage(img.blob, 'posts').then(function (url) { photoUrls.push(url); });
       });
-    }
+    });
     if (state.composeVideo) {
       chain = chain.then(function () {
         return uploadVideo(state.composeVideo.blob).then(function (url) { videoUrl = url; });
       });
     }
     chain.then(function () {
+      var photoSuffix = photoUrls.length > 1 ? PHOTO_MARK + JSON.stringify(photoUrls) : '';
+      var suffix = photoSuffix + pollSuffix;
+      var maxText = Math.max(0, 4000 - suffix.length);
+      var textToStore = text.slice(0, maxText) + suffix;
       return sb.from('social_posts').insert({
         author_id: me.id,
         text: textToStore,
-        image_url: imageUrl || videoUrl || null
+        image_url: photoUrls[0] || videoUrl || null
       }).select('id').single();
     }).then(function (res) {
       state.composeBusy = false;
@@ -3978,10 +4099,12 @@
         render();
         return;
       }
-      if (state.composeImage && state.composeImage.url) URL.revokeObjectURL(state.composeImage.url);
+      state.composeImages.forEach(function (img) {
+        if (img && img.url) URL.revokeObjectURL(img.url);
+      });
       if (state.composeVideo && state.composeVideo.url) URL.revokeObjectURL(state.composeVideo.url);
       state.composeText = '';
-      state.composeImage = null;
+      state.composeImages = [];
       state.composeVideo = null;
       state.composePoll = null;
       toast('Опубликовано');
@@ -4320,7 +4443,8 @@
     var post = getPost(postId);
     if (!post || post.authorId !== me.id) return;
     closeSheet();
-    var maxLen = 4000 - EDITED_MARK.length;
+    var suffixLen = EDITED_MARK.length + String(post.photosSuffix || '').length + String(post.pollSuffix || '').length;
+    var maxLen = Math.max(0, 4000 - suffixLen);
     var html = '<div class="form-stack">' +
       '<textarea class="social-textarea edit-post-text" id="editPostText" maxlength="' + maxLen + '" placeholder="Текст записи">' + esc(post.text || '') + '</textarea>' +
       '<div class="card-actions">' +
@@ -4346,6 +4470,14 @@
     eachPost(postId, function (p) {
       p.text = parsed.text;
       p.edited = parsed.edited;
+      p.photos = parsed.photos;
+      p.photosSuffix = parsed.photosSuffix;
+      p.poll = parsed.poll;
+      p.pollSuffix = parsed.pollSuffix;
+      if (!p.videoUrl) {
+        p.images = parsed.photos && parsed.photos.length ? parsed.photos.slice(0, MAX_PHOTOS) : (p.imageUrl ? [p.imageUrl] : []);
+        p.imageUrl = p.images[0] || '';
+      }
     });
     for (var i = 0; i < state.bookmarks.length; i++) {
       if (state.bookmarks[i].id === postId) {
@@ -4368,7 +4500,7 @@
     }
     if (postEditBusy) return;
     postEditBusy = true;
-    var suffix = post.pollSuffix || '';
+    var suffix = (post.photosSuffix || '') + (post.pollSuffix || '');
     var maxText = Math.max(0, 4000 - EDITED_MARK.length - suffix.length);
     var raw = EDITED_MARK + text.slice(0, maxText) + suffix;
     sb.from('social_posts')
@@ -4462,7 +4594,10 @@
             return sb.from('social_posts')
               .insert({
                 author_id: me.id,
-                text: parsePostText(orig.text).text || '',
+                text: (function () {
+                  var op = parsePostText(orig.text);
+                  return ((op.text || '') + (op.photosSuffix || '')).slice(0, 4000);
+                })(),
                 image_url: orig.image_url || null,
                 repost_of: realId,
                 repost_author_id: orig.author_id
@@ -6466,6 +6601,8 @@
       return;
     }
     if (act === 'publish-story') { publishStory(); return; }
+    if (act === 'open-photo') { openPhotoViewer(el.getAttribute('data-url') || ''); return; }
+    if (act === 'close-photo') { closePhotoViewer(); return; }
     if (act === 'search-back') {
       if (searchTimer) {
         clearTimeout(searchTimer);
@@ -6532,11 +6669,21 @@
     if (act === 'submit-auth') { submitAuth(); return; }
     if (act === 'forgot') { forgotPassword(); return; }
     if (act === 'save-password') { savePassword(); return; }
-    if (act === 'pick-compose-image') { state.pickTarget = 'compose'; triggerFilePicker('image/*'); return; }
+    if (act === 'pick-compose-image') {
+      if (state.composeImages.length >= MAX_PHOTOS) {
+        toast('Можно прикрепить не больше ' + MAX_PHOTOS + ' фото');
+        return;
+      }
+      state.pickTarget = 'compose';
+      triggerFilePicker('image/*');
+      return;
+    }
     if (act === 'pick-compose-video') { state.pickTarget = 'compose-video'; triggerFilePicker('video/*'); return; }
     if (act === 'remove-compose-image') {
-      if (state.composeImage && state.composeImage.url) URL.revokeObjectURL(state.composeImage.url);
-      state.composeImage = null;
+      var cidx = Number(el.getAttribute('data-v'));
+      if (!isFinite(cidx) || cidx < 0 || cidx >= state.composeImages.length) cidx = 0;
+      var removedImg = state.composeImages.splice(cidx, 1)[0];
+      if (removedImg && removedImg.url) URL.revokeObjectURL(removedImg.url);
       render();
       return;
     }
@@ -6783,6 +6930,8 @@
   function onKeydown(ev) {
     var t = ev.target;
     if (ev.key === 'Escape') {
+      var pvEl = $('photoViewer');
+      if (pvEl && !pvEl.hidden) { closePhotoViewer(); return; }
       if (state.storyViewer) closeStoryViewer();
       else if (state.storyCreate) closeSheet();
       return;
@@ -6863,6 +7012,12 @@
         if (ev.target === sheet) closeSheet();
       });
     }
+    var photoViewer = $('photoViewer');
+    if (photoViewer) {
+      photoViewer.addEventListener('click', function (ev) {
+        if (ev.target === photoViewer) closePhotoViewer();
+      });
+    }
     var tabbar = $('socialTabbar');
     if (tabbar) {
       tabbar.addEventListener('click', function (ev) {
@@ -6927,10 +7082,16 @@
     clearPendingCommunity();
     var blob = rec.image ? dataUrlToBlob(rec.image) : null;
     if (blob) {
-      if (state.composeImage && state.composeImage.url) URL.revokeObjectURL(state.composeImage.url);
+      if (state.composeImages && state.composeImages.length) {
+        state.composeImages.forEach(function (img) {
+          if (img && img.url) {
+            try { URL.revokeObjectURL(img.url); } catch (e) {}
+          }
+        });
+      }
       if (state.composeVideo && state.composeVideo.url) URL.revokeObjectURL(state.composeVideo.url);
       state.composeVideo = null;
-      state.composeImage = { blob: blob, url: URL.createObjectURL(blob) };
+      state.composeImages = [{ blob: blob, url: URL.createObjectURL(blob) }];
     }
     if (rec.text) state.composeText = String(rec.text).slice(0, 4000);
     state.view = 'feed';
