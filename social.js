@@ -31,6 +31,9 @@
   var GROUP_TEXT_MAX = 980;
   var PHOTO_MARK = '\n[[photos]]';
   var MAX_PHOTOS = 4;
+  var DM_FOLLOWING_MARK = '\n[[dm:following]]';
+  var REC_POSTS_POOL = 100;
+  var REC_POSTS_LIMIT = 20;
 
   var ICON = {
     heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9.5A4.2 4.2 0 0 1 12 7.8 4.2 4.2 0 0 1 19 10.5C19 15.7 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
@@ -96,6 +99,7 @@
   var forwardSeq = 0;
   var forwardBusy = false;
   var pageSwipe = null;
+  var communityHistoryGuard = false;
 
   var state = {
     ready: false,
@@ -125,6 +129,7 @@
     commentsOpen: {},
     comments: {},
     follows: {},
+    followers: {},
     blocked: {},
     people: [],
     peopleQuery: '',
@@ -135,6 +140,8 @@
     recsLoaded: false,
     recsBusy: false,
     recsSeq: 0,
+    recPosts: [],
+    recPostsLoaded: false,
     chats: [],
     chatsBusy: false,
     chatsLoaded: false,
@@ -440,8 +447,8 @@
     }
     var nick = val('authNick').trim();
     var name = val('authName').trim();
-    if (!/^[A-Za-z0-9_.]{1,24}$/.test(nick)) {
-      showAuthError('Ник: 1–24 символа, латиница, цифры, _ и .');
+    if (!/^[A-Za-z0-9_.]{3,24}$/.test(nick)) {
+      showAuthError('Ник: от 3 до 24 символов, латиница, цифры, _ и .');
       return;
     }
     if (password.length < 6) {
@@ -558,11 +565,63 @@
   }
 
   function loadFollows() {
-    return sb.from('social_follows').select('following_id, status').eq('follower_id', me.id).then(function (res) {
+    if (!me) return Promise.resolve();
+    var uid = me.id;
+    var qFollowing = sb.from('social_follows').select('following_id, status').eq('follower_id', uid);
+    var qFollowers = sb.from('social_follows').select('follower_id').eq('following_id', uid).eq('status', 'accepted');
+    return Promise.all([qFollowing, qFollowers]).then(function (out) {
       var next = {};
-      (res.data || []).forEach(function (row) { next[row.following_id] = row.status || 'accepted'; });
+      ((out[0] && out[0].data) || []).forEach(function (row) { next[row.following_id] = row.status || 'accepted'; });
       state.follows = next;
+      var followers = {};
+      ((out[1] && out[1].data) || []).forEach(function (row) {
+        if (row && row.follower_id) followers[row.follower_id] = true;
+      });
+      state.followers = followers;
     }).catch(function () {});
+  }
+
+  function parseProfileBio(raw) {
+    var s = String(raw == null ? '' : raw);
+    var idx = s.indexOf(DM_FOLLOWING_MARK);
+    return idx === -1 ? s : s.slice(0, idx);
+  }
+
+  function dmPolicyOf(profile) {
+    if (!profile) return 'all';
+    if (String(profile.bio || '').indexOf(DM_FOLLOWING_MARK) !== -1) return 'following';
+    return profile.dm_policy || 'all';
+  }
+
+  function setDmPolicy(next) {
+    if (!me || !next) return;
+    var current = dmPolicyOf(me);
+    if (next === current) return;
+    var cleanBio = parseProfileBio(me.bio);
+    var patch = { dm_policy: next === 'following' ? 'all' : next };
+    var hasMark = String(me.bio || '').indexOf(DM_FOLLOWING_MARK) !== -1;
+    if (next === 'following') {
+      patch.bio = cleanBio.slice(0, 400 - DM_FOLLOWING_MARK.length) + DM_FOLLOWING_MARK;
+    } else if (hasMark) {
+      patch.bio = cleanBio.slice(0, 400);
+    }
+    updateMe(patch, 'Настройка сохранена');
+  }
+
+  function canSeePostAuthor(author) {
+    if (!author || !author.id || !me) return true;
+    if (author.id === me.id || isStaff()) return true;
+    if (!author.is_private) return true;
+    return state.follows[author.id] === 'accepted';
+  }
+
+  function filterVisiblePosts(posts) {
+    return (posts || []).filter(function (p) {
+      if (!p) return false;
+      if (!canSeePostAuthor(p.author)) return false;
+      if (p.repostOf && !canSeePostAuthor(p.repostAuthor)) return false;
+      return true;
+    });
   }
 
   function loadMutualProfiles() {
@@ -677,6 +736,7 @@
 
   function resetUserState() {
     stopChatPolling();
+    communityHistoryGuard = false;
     state.feed = [];
     state.feedBusy = false;
     state.feedLoaded = false;
@@ -700,6 +760,8 @@
     state.recsLoaded = false;
     state.recsBusy = false;
     state.recsSeq = 0;
+    state.recPosts = [];
+    state.recPostsLoaded = false;
     if (onInput.peopleTimer) {
       clearTimeout(onInput.peopleTimer);
       onInput.peopleTimer = null;
@@ -729,6 +791,7 @@
     state.profilePostsLoaded = false;
     state.profileEdit = false;
     state.follows = {};
+    state.followers = {};
     state.followRequests = [];
     state.myCounts = null;
     state.userCounts = null;
@@ -1013,6 +1076,7 @@
     if (!config) { renderSetup(root); return; }
     if (state.recoveryMode) { renderRecover(root); return; }
     if (!session || !me) { renderAuth(root); return; }
+    if (state.view !== 'feed') ensureCommunityHistoryGuard();
     if (state.view === 'feed') { renderFeed(root); return; }
     if (state.view === 'people') { renderPeople(root); return; }
     if (state.view === 'chats') { renderChats(root); return; }
@@ -1080,7 +1144,7 @@
           '<input class="social-input" id="authEmail" type="email" placeholder="Почта" autocomplete="email" autocapitalize="off" inputmode="email" value="' + esc(f.email) + '">' +
           '<input class="social-input" id="authPassword" type="password" placeholder="Пароль" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" value="' + esc(f.password) + '">';
     if (signup) {
-      html += '<input class="social-input" id="authNick" type="text" placeholder="Ник (латиница, цифры, _ и .)" autocomplete="username" autocapitalize="off" maxlength="24" value="' + esc(f.nick) + '">' +
+      html += '<input class="social-input" id="authNick" type="text" placeholder="Ник (от 3 символов: латиница, цифры, _ и .)" autocomplete="username" autocapitalize="off" minlength="3" maxlength="24" value="' + esc(f.nick) + '">' +
         '<input class="social-input" id="authName" type="text" placeholder="Имя" autocomplete="name" maxlength="60" value="' + esc(f.name) + '">' +
         '<p class="eyebrow" style="margin:6px 0 0">Пол</p>' +
         '<div class="segmented social-auth-tabs">' +
@@ -1738,31 +1802,45 @@
     var text = input ? String(input.value || '').trim() : '';
     if (!text) return;
     storyReplyBusy = true;
-    ensureConversation(authorId).then(function (convId) {
-      return sb.from('social_messages').insert({
-        conversation_id: convId,
-        sender_id: me.id,
-        text: ('Ответ на историю: ' + text).slice(0, 4000)
+    sb.from('social_profiles')
+      .select('id, nick, name, gender, avatar_url, dm_policy, is_private, bio')
+      .eq('id', authorId)
+      .maybeSingle()
+      .then(function (pres) {
+        var target = pres && !pres.error && pres.data ? pres.data : null;
+        if (target && !dmAllowed(target)) {
+          storyReplyBusy = false;
+          toast(dmHint(target) || 'Пользователь ограничил личные сообщения');
+          return null;
+        }
+        return ensureConversation(authorId);
+      }).then(function (convId) {
+        if (!convId) return null;
+        return sb.from('social_messages').insert({
+          conversation_id: convId,
+          sender_id: me.id,
+          text: ('Ответ на историю: ' + text).slice(0, 4000)
+        });
+      }).then(function (res) {
+        if (!res) return;
+        storyReplyBusy = false;
+        if (res.error) {
+          var em = res.error.message || '';
+          toast(/row-level security/i.test(em) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить ответ');
+          return;
+        }
+        var inp = $('storyReplyInput');
+        if (inp) {
+          inp.value = '';
+          try { inp.blur(); } catch (e) {}
+        }
+        toast('Ответ отправлен');
+      }).catch(function (err) {
+        storyReplyBusy = false;
+        var msg = err && err.message ? err.message : '';
+        if (/row-level security/i.test(msg)) toast('Пользователь ограничил личные сообщения');
+        else toast('Не удалось отправить ответ');
       });
-    }).then(function (res) {
-      storyReplyBusy = false;
-      if (res && res.error) {
-        var em = res.error.message || '';
-        toast(/row-level security/i.test(em) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить ответ');
-        return;
-      }
-      var inp = $('storyReplyInput');
-      if (inp) {
-        inp.value = '';
-        try { inp.blur(); } catch (e) {}
-      }
-      toast('Ответ отправлен');
-    }).catch(function (err) {
-      storyReplyBusy = false;
-      var msg = err && err.message ? err.message : '';
-      if (/row-level security/i.test(msg)) toast('Пользователь ограничил личные сообщения');
-      else toast('Не удалось отправить ответ');
-    });
   }
 
   function renderFeed(root) {
@@ -2046,9 +2124,10 @@
       '<div class="view-head"><h1>Рекомендации</h1></div>' +
       '<div class="rec-search-bar">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.8 15.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
-        '<input class="rec-search-input" id="peopleSearch" type="search" placeholder="Поиск" autocomplete="off" autocapitalize="off" value="' + esc(state.peopleQuery) + '">' +
+        '<input class="rec-search-input" id="peopleSearch" type="search" placeholder="Поиск по имени или нику" autocomplete="off" autocapitalize="off" value="' + esc(state.peopleQuery) + '">' +
       '</div>' +
       '<div id="peopleList">' + peopleContentHtml() + '</div>';
+    bindCarousels(root);
   }
 
   function peopleContentHtml() {
@@ -2059,8 +2138,10 @@
 
   function renderPeopleList() {
     var el = $('peopleList');
-    if (el) el.innerHTML = peopleContentHtml();
-    else if (state.view === 'people') render();
+    if (el) {
+      el.innerHTML = peopleContentHtml();
+      bindCarousels(el);
+    } else if (state.view === 'people') render();
   }
 
   function peopleRowsHtml() {
@@ -2085,12 +2166,15 @@
 
   function personRow(p) {
     var self = p.id === me.id;
+    var primary = p.name || p.nick || 'Пользователь';
+    var secondary = p.nick ? '@' + p.nick : '';
+    if (p.city) secondary += (secondary ? ' · ' : '') + p.city;
     return '<div class="rec-result-row">' +
       '<button type="button" class="rec-result-open" data-act="open-user" data-id="' + esc(p.id) + '">' +
         avatarHtml(p, 'md') +
         '<span class="rec-result-text">' +
-          '<span class="rec-result-nick">' + esc(p.nick || p.name) + '</span>' +
-          '<span class="rec-result-name">' + esc(p.name || '') + (p.city ? (p.name ? ' · ' : '') + esc(p.city) : '') + '</span>' +
+          '<span class="rec-result-nick">' + esc(primary) + '</span>' +
+          '<span class="rec-result-name">' + esc(secondary) + '</span>' +
         '</span>' +
       '</button>' +
       (!self ? followButtonHtml(p) : '') +
@@ -2116,14 +2200,29 @@
     if (state.recsBusy && !state.recsLoaded) {
       return '<div class="social-center"><div class="progress-spinner"></div></div>';
     }
-    if (!state.recs.length) {
+    var peopleHtml = '';
+    if (state.recs.length) {
+      var cards = '';
+      for (var i = 0; i < state.recs.length; i++) cards += recCardHtml(state.recs[i]);
+      peopleHtml = '<div class="recs-section">' +
+        '<h2 class="recs-title">Рекомендации для вас</h2>' +
+        '<div class="rec-cards">' + cards + '</div>' +
+      '</div>';
+    }
+    var postsHtml = '';
+    if (state.recPosts.length) {
+      var list = '';
+      for (var j = 0; j < state.recPosts.length; j++) list += postCard(state.recPosts[j]);
+      postsHtml = '<div class="recs-section rec-posts-section">' +
+        '<h2 class="recs-title">Публикации для вас</h2>' +
+        '<p class="hint rec-posts-hint">Свежие и популярные записи пользователей</p>' +
+        '<div class="social-list">' + list + '</div>' +
+      '</div>';
+    }
+    if (!peopleHtml && !postsHtml) {
       return '<div class="social-empty"><p class="hint">' + (state.recsBusy ? 'Загружаем…' : 'Пока нет рекомендаций. Загляните позже.') + '</p></div>';
     }
-    var html = '<div class="recs-section">' +
-      '<h2 class="recs-title">Рекомендации для вас</h2>' +
-      '<div class="rec-cards">';
-    for (var i = 0; i < state.recs.length; i++) html += recCardHtml(state.recs[i]);
-    return html + '</div></div>';
+    return '<div class="recs-wrap">' + peopleHtml + postsHtml + '</div>';
   }
 
   function dismissRec(userId) {
@@ -2166,7 +2265,7 @@
             '<p class="profile-counts">Подписчики: ' + (state.myCounts ? state.myCounts.followers_count : 0) + ' · Подписки: ' + (state.myCounts ? state.myCounts.following_count : 0) + '</p>' +
           '</div>' +
         '</div>' +
-        (me.bio ? '<p class="post-text profile-bio">' + esc(me.bio) + '</p>' : '') +
+        (parseProfileBio(me.bio) ? '<p class="post-text profile-bio">' + esc(parseProfileBio(me.bio)) + '</p>' : '') +
         '<div class="card-actions">' +
           '<button type="button" class="btn small" data-act="edit-profile">Редактировать профиль</button>' +
         '</div>' +
@@ -2189,8 +2288,9 @@
     ];
     var dmItems = [
       { v: 'all', t: 'Все', d: 'Писать может любой пользователь' },
+      { v: 'followers', t: 'Только подписчики', d: 'Писать могут только те, кто на вас подписан' },
+      { v: 'following', t: 'Только те, на кого я подписан', d: 'Писать могут только пользователи, на которых вы подписаны' },
       { v: 'same', t: 'Только своего пола', d: 'Писать могут только пользователи того же пола' },
-      { v: 'followers', t: 'Только подписчики', d: 'Писать могут только подписчики' },
       { v: 'none', t: 'Никто', d: 'Личные сообщения отключены' }
     ];
     var themeItems = [
@@ -2203,7 +2303,7 @@
       editHtml = '<div class="form-stack profile-edit">' +
         '<label class="social-label">Имя<input class="social-input" id="profileName" type="text" maxlength="60" value="' + esc(me.name) + '"></label>' +
         '<label class="social-label">Город<input class="social-input" id="profileCity" type="text" maxlength="60" value="' + esc(me.city) + '"></label>' +
-        '<label class="social-label">О себе<textarea class="social-textarea" id="profileBio" maxlength="400">' + esc(me.bio) + '</textarea></label>' +
+        '<label class="social-label">О себе<textarea class="social-textarea" id="profileBio" maxlength="400">' + esc(parseProfileBio(me.bio)) + '</textarea></label>' +
         '<div class="card-actions">' +
           '<button type="button" class="btn gold small" data-act="save-profile">Сохранить</button>' +
           '<button type="button" class="btn small" data-act="cancel-edit-profile">Отмена</button>' +
@@ -2239,12 +2339,15 @@
           '</div>' +
         '</div>' +
         '<p class="hint" style="margin-top:8px">' + (me.is_private
-          ? 'Записи видят только подтверждённые подписчики. Новые подписчики появляются после вашего подтверждения.'
-          : 'Профиль открыт: записи видят все (с учётом видимости выше). Включите закрытый профиль, чтобы подтверждать новых подписчиков.') + '</p>' +
+          ? 'Записи видят только подтверждённые подписчики, и писать вам могут только они. Новые подписчики появляются после вашего подтверждения.'
+          : 'Профиль открыт: записи видят все (с учётом видимости выше). Включите закрытый профиль, чтобы подтверждать новых подписчиков и разрешить сообщения только им.') + '</p>' +
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Кто может писать мне</p>' +
-        '<div class="settings-group">' + radioRows('dm', me.dm_policy, dmItems) + '</div>' +
+        '<div class="settings-group">' + radioRows('dm', dmPolicyOf(me), dmItems) + '</div>' +
+        '<p class="hint" style="margin-top:8px">' + (me.is_private
+          ? 'Профиль закрыт: независимо от выбора писать смогут только подтверждённые подписчики.'
+          : 'Можно оставить профиль открытым и отдельно разрешить писать только тем, на кого вы подписаны.') + '</p>' +
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Тема</p>' +
@@ -2290,8 +2393,8 @@
   function visibilityHintFor(user) {
     if (user.is_private) {
       return state.follows[user.id] === 'pending'
-        ? 'Заявка на подписку отправлена — записи откроются после подтверждения'
-        : 'Закрытый профиль — подпишитесь, чтобы видеть записи';
+        ? 'Заявка на подписку отправлена — публикации откроются после подтверждения'
+        : 'Закрытый профиль — публикации видны только подтверждённым подписчикам';
     }
     if (user.visibility === 'men') return 'Записи видны только мужчинам';
     if (user.visibility === 'women') return 'Записи видны только женщинам';
@@ -2302,17 +2405,27 @@
   function dmAllowed(u) {
     if (!u || !me || u.id === me.id) return false;
     if (state.blocked[u.id]) return false;
-    if (u.dm_policy === 'none') return false;
-    if (u.dm_policy === 'same') return u.gender === me.gender;
-    if (u.dm_policy === 'followers') return state.follows[u.id] === 'accepted';
+    if (u.is_private && state.follows[u.id] !== 'accepted') return false;
+    var policy = dmPolicyOf(u);
+    if (policy === 'none') return false;
+    if (policy === 'same') return u.gender === me.gender;
+    if (policy === 'followers') return state.follows[u.id] === 'accepted';
+    if (policy === 'following') return !!state.followers[u.id];
     return true;
   }
 
   function dmHint(u) {
     if (!u) return '';
-    if (u.dm_policy === 'none') return 'Пользователь отключил личные сообщения';
-    if (u.dm_policy === 'same') return 'Пишут только пользователи того же пола';
-    if (u.dm_policy === 'followers') return 'Написать можно после подписки на пользователя';
+    if (u.is_private && state.follows[u.id] !== 'accepted') {
+      return state.follows[u.id] === 'pending'
+        ? 'Заявка на подписку отправлена — писать и видеть записи можно после подтверждения'
+        : 'Закрытый профиль — писать можно только подтверждённым подписчикам';
+    }
+    var policy = dmPolicyOf(u);
+    if (policy === 'none') return 'Пользователь отключил личные сообщения';
+    if (policy === 'same' && u.gender !== me.gender) return 'Пишут только пользователи того же пола';
+    if (policy === 'followers' && state.follows[u.id] !== 'accepted') return 'Написать можно после подписки на пользователя';
+    if (policy === 'following' && !state.followers[u.id]) return 'Писать можно только тем, на кого пользователь подписан';
     return '';
   }
 
@@ -2353,9 +2466,10 @@
             '<p class="profile-counts">Подписчики: ' + (state.userCounts ? state.userCounts.followers_count : 0) + ' · Подписки: ' + (state.userCounts ? state.userCounts.following_count : 0) + '</p>' +
           '</div>' +
         '</div>' +
-        (u.bio ? '<p class="post-text profile-bio">' + esc(u.bio) + '</p>' : '') +
+        (parseProfileBio(u.bio) ? '<p class="post-text profile-bio">' + esc(parseProfileBio(u.bio)) + '</p>' : '') +
         '<div class="card-actions">' +
           '<button type="button" class="btn small' + (followState ? '' : ' gold') + '" data-act="follow" data-id="' + esc(u.id) + '">' + followLabel + '</button>' +
+          (u.incomingRequest ? '<button type="button" class="btn small gold" data-act="follow-accept" data-id="' + esc(u.id) + '">Принять заявку</button>' : '') +
           (!blocked ? '<button type="button" class="btn small" data-act="open-chat-user" data-id="' + esc(u.id) + '"' + (allowed ? '' : ' disabled') + '>' + ICON.chat + '<span>Написать</span></button>' : '') +
           '<button type="button" class="btn small" data-act="user-menu" data-id="' + esc(u.id) + '">⋯</button>' +
         '</div>' +
@@ -2584,7 +2698,8 @@
         nick: rp.nick || '',
         name: rp.name || '',
         gender: rp.gender || 'm',
-        avatar_url: rp.avatar_url || ''
+        avatar_url: rp.avatar_url || '',
+        is_private: !!rp.is_private
       };
     }
     var media = row.image_url || '';
@@ -2642,7 +2757,8 @@
         nick: prof.nick || '',
         name: prof.name || '',
         gender: prof.gender || 'm',
-        avatar_url: prof.avatar_url || ''
+        avatar_url: prof.avatar_url || '',
+        is_private: !!prof.is_private
       },
       likeIds: likes.map(function (x) { return x.user_id; }),
       commentsCount: commentCount
@@ -2712,7 +2828,7 @@
     };
   }
 
-  var POST_FIELDS = 'id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url), social_likes(user_id), social_comments(id, author_id, text, created_at)';
+  var POST_FIELDS = 'id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url, is_private), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url, is_private), social_likes(user_id), social_comments(id, author_id, text, created_at)';
 
   function loadFeed(reset) {
     if (state.feedBusy || !me) return;
@@ -2735,7 +2851,7 @@
         if (state.view === 'feed') render();
         return;
       }
-      var rows = (res.data || []).map(mapPost);
+      var rows = filterVisiblePosts((res.data || []).map(mapPost));
       if (reset) {
         state.feed = rows;
       } else {
@@ -2756,7 +2872,7 @@
   }
 
   function allPostLists() {
-    return [state.feed, state.profilePosts, state.userPosts];
+    return [state.feed, state.profilePosts, state.userPosts, state.recPosts];
   }
 
   function getPost(postId) {
@@ -2786,6 +2902,7 @@
     state.feed = lists[0];
     state.profilePosts = lists[1];
     state.userPosts = lists[2];
+    state.recPosts = lists[3];
   }
 
   function toggleLike(postId) {
@@ -2794,16 +2911,24 @@
     var liked = post.likeIds.indexOf(me.id) !== -1;
     var oldLikes = post.likeIds.slice();
     if (liked) {
-      post.likeIds = post.likeIds.filter(function (x) { return x !== me.id; });
+      eachPost(postId, function (p) {
+        p.likeIds = p.likeIds.filter(function (x) { return x !== me.id; });
+      });
       render();
       sb.from('social_likes').delete().eq('post_id', postId).eq('user_id', me.id).then(function (res) {
         if (res.error) { eachPost(postId, function (p) { p.likeIds = oldLikes.slice(); }); render(); toast('Не удалось убрать отметку'); }
       }).catch(function () {});
     } else {
-      post.likeIds = post.likeIds.concat([me.id]);
+      eachPost(postId, function (p) {
+        if (p.likeIds.indexOf(me.id) === -1) p.likeIds = p.likeIds.concat([me.id]);
+      });
       render();
       sb.from('social_likes').insert({ post_id: postId, user_id: me.id }).then(function (res) {
-        if (res.error) { eachPost(postId, function (p) { p.likeIds = oldLikes.slice(); }); render(); toast('Не удалось поставить отметку'); }
+        if (res.error) {
+          eachPost(postId, function (p) { p.likeIds = oldLikes.slice(); });
+          render();
+          toast('Не удалось поставить отметку');
+        }
       }).catch(function () {});
     }
   }
@@ -2939,7 +3064,7 @@
         state.profilePostsBusy = false;
         state.profilePostsLoaded = true;
         if (res.error) { if (state.view === 'profile') render(); return; }
-        state.profilePosts = (res.data || []).map(mapPost);
+        state.profilePosts = filterVisiblePosts((res.data || []).map(mapPost));
         if (state.view === 'profile') render();
       }).catch(function () {
         state.profilePostsBusy = false;
@@ -2965,7 +3090,7 @@
         state.userPostsBusy = false;
         state.userPostsLoaded = true;
         if (res.error) { render(); return; }
-        state.userPosts = (res.data || []).map(mapPost);
+        state.userPosts = filterVisiblePosts((res.data || []).map(mapPost));
         render();
       }).catch(function () {
         if (state.view !== 'user' || state.userId !== uid) return;
@@ -2976,36 +3101,144 @@
   }
 
   function loadPeople() {
-    var q = String(state.peopleQuery || '').trim().replace(/[,()*%\\]/g, ' ').trim();
+    var raw = String(state.peopleQuery || '').trim().replace(/[,()*%\\]/g, ' ').replace(/\s+/g, ' ').trim();
+    var tokens = raw.toLowerCase().split(' ').filter(function (t) { return t; }).slice(0, 4);
     var seq = ++state.peopleSeq;
     state.people = [];
     state.peopleBusy = true;
     state.peopleLoaded = false;
     if (state.view === 'people') renderPeopleList();
-    if (!q) {
+    if (!tokens.length) {
       state.peopleBusy = false;
       state.peopleLoaded = true;
       if (state.view === 'people') renderPeopleList();
       return;
     }
-    sb.from('social_profiles')
-      .select('id, nick, name, gender, city, avatar_url, is_private, is_admin, is_moderator')
-      .or('nick.ilike.%' + q + '%,name.ilike.%' + q + '%')
-      .order('created_at', { ascending: false })
-      .limit(30)
-      .then(function (res) {
-        if (seq !== state.peopleSeq) return;
-        state.peopleBusy = false;
-        state.peopleLoaded = true;
-        state.people = res && !res.error ? (res.data || []) : [];
-        if (state.view === 'people') renderPeopleList();
-      }).catch(function () {
-        if (seq !== state.peopleSeq) return;
-        state.peopleBusy = false;
-        state.peopleLoaded = true;
-        state.people = [];
-        if (state.view === 'people') renderPeopleList();
+    var fields = 'id, nick, name, gender, city, avatar_url, is_private, is_admin, is_moderator';
+    var queries = [];
+    tokens.forEach(function (token) {
+      var pat = '%' + token + '%';
+      queries.push(sb.from('social_profiles').select(fields).ilike('name', pat).order('created_at', { ascending: false }).limit(40));
+      queries.push(sb.from('social_profiles').select(fields).ilike('nick', pat).order('created_at', { ascending: false }).limit(40));
+    });
+    Promise.all(queries).then(function (out) {
+      if (seq !== state.peopleSeq) return;
+      state.peopleBusy = false;
+      state.peopleLoaded = true;
+      var seen = {};
+      var list = [];
+      (out || []).forEach(function (res) {
+        if (!res || res.error) return;
+        (res.data || []).forEach(function (p) {
+          if (!p || !p.id || seen[p.id]) return;
+          seen[p.id] = true;
+          if (state.blocked && state.blocked[p.id]) return;
+          var hay = ((p.name || '') + ' ' + (p.nick || '')).toLowerCase();
+          for (var t = 0; t < tokens.length; t++) {
+            if (hay.indexOf(tokens[t]) === -1) return;
+          }
+          list.push(p);
+        });
       });
+      var full = tokens.join(' ');
+      function matchRank(p) {
+        var name = String(p.name || '').toLowerCase();
+        var nick = String(p.nick || '').toLowerCase();
+        if (name === full) return 0;
+        if (nick === full) return 1;
+        if (name.indexOf(tokens[0]) === 0) return 2;
+        if (nick.indexOf(tokens[0]) === 0) return 3;
+        if (name.indexOf(full) !== -1) return 4;
+        if (nick.indexOf(full) !== -1) return 5;
+        return 6;
+      }
+      list.sort(function (a, b) {
+        var ra = matchRank(a);
+        var rb = matchRank(b);
+        if (ra !== rb) return ra - rb;
+        return String(a.name || a.nick || '').localeCompare(String(b.name || b.nick || ''), 'ru');
+      });
+      state.people = list.slice(0, 30);
+      if (state.view === 'people') renderPeopleList();
+    }).catch(function () {
+      if (seq !== state.peopleSeq) return;
+      state.peopleBusy = false;
+      state.peopleLoaded = true;
+      state.people = [];
+      if (state.view === 'people') renderPeopleList();
+    });
+  }
+
+  function recPostScore(post, ctx) {
+    var created = new Date(post && post.createdAt).getTime();
+    if (!isFinite(created)) created = ctx.now;
+    var ageHours = Math.max(0, (ctx.now - created) / 3600000);
+    var likes = (post.likeIds || []).length;
+    var comments = post.commentsCount || 0;
+    var pollVotes = 0;
+    if (post.poll && post.pollVotes && post.pollVotes.length) {
+      for (var i = 0; i < post.pollVotes.length; i++) pollVotes += Number(post.pollVotes[i]) || 0;
+    }
+    var engagement = likes + comments * 2 + pollVotes * 1.5;
+    var velocity = (engagement + 1) / Math.pow(ageHours + 2, 0.9);
+    var freshness = Math.max(0, 1 - ageHours / (24 * 7));
+    var boost = 1;
+    if (!ctx.following[post.authorId]) boost += 0.25;
+    if (ctx.recIds[post.authorId]) boost += 0.2;
+    if (ctx.followers[post.authorId]) boost += 0.1;
+    if (post.videoUrl) boost += 0.15;
+    else if (post.images && post.images.length > 1) boost += 0.12;
+    else if (post.images && post.images.length) boost += 0.08;
+    if (post.poll) boost += 0.08;
+    if (post.repostOf) boost *= 0.9;
+    return (velocity + freshness * 0.8) * boost * 10;
+  }
+
+  function rankRecommendedPosts(posts, ctx) {
+    var fullCtx = {
+      now: Date.now(),
+      following: (ctx && ctx.following) || {},
+      recIds: (ctx && ctx.recIds) || {},
+      followers: (ctx && ctx.followers) || {}
+    };
+    var scored = [];
+    for (var i = 0; i < posts.length; i++) {
+      var p = posts[i];
+      if (!p || !p.id || (me && p.authorId === me.id)) continue;
+      if (state.blocked && state.blocked[p.authorId]) continue;
+      scored.push({
+        post: p,
+        score: recPostScore(p, fullCtx),
+        created: new Date(p.createdAt).getTime() || 0
+      });
+    }
+    scored.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.created !== a.created) return b.created - a.created;
+      return String(b.post.id).localeCompare(String(a.post.id));
+    });
+    var perAuthor = {};
+    var picked = [];
+    for (var j = 0; j < scored.length; j++) {
+      var item = scored[j];
+      var count = perAuthor[item.post.authorId] || 0;
+      if (count >= 2) continue;
+      perAuthor[item.post.authorId] = count + 1;
+      picked.push(item);
+      if (picked.length >= REC_POSTS_POOL) break;
+    }
+    var result = [];
+    var remaining = picked.slice();
+    while (remaining.length && result.length < REC_POSTS_LIMIT) {
+      var lastAuthor = result.length ? result[result.length - 1].post.authorId : '';
+      var idx = -1;
+      for (var k = 0; k < remaining.length; k++) {
+        if (remaining[k].post.authorId !== lastAuthor) { idx = k; break; }
+      }
+      if (idx === -1) idx = 0;
+      result.push(remaining.splice(idx, 1)[0]);
+    }
+    return result.map(function (item) { return item.post; });
   }
 
   function loadRecommendations() {
@@ -3013,6 +3246,8 @@
     var uid = me.id;
     var seq = ++state.recsSeq;
     state.recsBusy = true;
+    state.recsLoaded = false;
+    state.recPostsLoaded = false;
     var qFollowing = sb.from('social_follows')
       .select('following_id, status')
       .eq('follower_id', uid)
@@ -3039,36 +3274,57 @@
       ((out[1] && out[1].data) || []).forEach(function (row) {
         if (row && row.follower_id) followers[row.follower_id] = true;
       });
-      return sb.from('social_profiles')
+      if (out[1] && !out[1].error) state.followers = followers;
+      var qProfiles = sb.from('social_profiles')
         .select('id, nick, name, gender, city, avatar_url, is_private, created_at')
         .neq('id', uid)
         .order('created_at', { ascending: false })
-        .limit(100)
-        .then(function (res) {
-          if (seq !== state.recsSeq || !me || me.id !== uid) return;
-          var rows = res && !res.error ? (res.data || []) : [];
-          var list = [];
-          rows.forEach(function (p) {
-            if (!p || !p.id) return;
-            if (following[p.id] || pending[p.id]) return;
-            if (state.blocked && state.blocked[p.id]) return;
-            p.followsYou = !!followers[p.id];
-            list.push(p);
-          });
-          list.sort(function (a, b) {
-            if (a.followsYou !== b.followsYou) return a.followsYou ? -1 : 1;
-            return (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0);
-          });
-          state.recs = list.slice(0, 30);
-          state.recsLoaded = true;
-          state.recsBusy = false;
-          if (state.view === 'people' && !String(state.peopleQuery || '').trim()) renderPeopleList();
+        .limit(100);
+      var qPosts = sb.from('social_posts')
+        .select(POST_FIELDS)
+        .not('text', 'like', STORY_PREFIX + '%')
+        .not('text', 'like', GROUP_PREFIX + '%')
+        .neq('author_id', uid)
+        .order('created_at', { ascending: false })
+        .limit(REC_POSTS_POOL);
+      return Promise.all([qProfiles, qPosts]).then(function (out2) {
+        if (seq !== state.recsSeq || !me || me.id !== uid) return;
+        var res = out2[0];
+        var rows = res && !res.error ? (res.data || []) : [];
+        var list = [];
+        var recIds = {};
+        rows.forEach(function (p) {
+          if (!p || !p.id) return;
+          if (following[p.id] || pending[p.id]) return;
+          if (state.blocked && state.blocked[p.id]) return;
+          p.followsYou = !!followers[p.id];
+          recIds[p.id] = true;
+          list.push(p);
         });
+        list.sort(function (a, b) {
+          if (a.followsYou !== b.followsYou) return a.followsYou ? -1 : 1;
+          return (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0);
+        });
+        state.recs = list.slice(0, 30);
+        var postsRes = out2[1];
+        var mapped = postsRes && !postsRes.error ? filterVisiblePosts((postsRes.data || []).map(mapPost)) : [];
+        state.recPosts = rankRecommendedPosts(mapped, {
+          following: following,
+          recIds: recIds,
+          followers: followers
+        });
+        state.recsLoaded = true;
+        state.recPostsLoaded = true;
+        state.recsBusy = false;
+        if (state.view === 'people' && !String(state.peopleQuery || '').trim()) renderPeopleList();
+      });
     }).catch(function () {
       if (seq !== state.recsSeq) return;
       state.recsBusy = false;
       state.recsLoaded = true;
+      state.recPostsLoaded = true;
       state.recs = [];
+      state.recPosts = [];
       if (state.view === 'people' && !String(state.peopleQuery || '').trim()) renderPeopleList();
     });
   }
@@ -3098,7 +3354,7 @@
           otherIds.push(convs[i].user_a === me.id ? convs[i].user_b : convs[i].user_a);
         }
         var p1 = otherIds.length
-          ? sb.from('social_profiles').select('id, nick, name, gender, avatar_url, dm_policy').in('id', otherIds)
+          ? sb.from('social_profiles').select('id, nick, name, gender, avatar_url, dm_policy, is_private, bio').in('id', otherIds)
           : Promise.resolve({ data: [] });
         var p2 = ids.length
           ? sb.from('social_messages').select('id, conversation_id, sender_id, text, created_at, read_at').in('conversation_id', ids).order('created_at', { ascending: false }).limit(400)
@@ -4589,8 +4845,11 @@
     if (!name) { toast('Введите имя'); return; }
     if (state.meBusy) return;
     state.meBusy = true;
+    var keepFollowingDm = String(me.bio || '').indexOf(DM_FOLLOWING_MARK) !== -1;
+    var maxBio = keepFollowingDm ? 400 - DM_FOLLOWING_MARK.length : 400;
+    var storedBio = bio.slice(0, maxBio) + (keepFollowingDm ? DM_FOLLOWING_MARK : '');
     sb.from('social_profiles')
-      .update({ name: name.slice(0, 60), city: city.slice(0, 60), bio: bio.slice(0, 400) })
+      .update({ name: name.slice(0, 60), city: city.slice(0, 60), bio: storedBio })
       .eq('id', me.id)
       .select()
       .single()
@@ -4672,19 +4931,38 @@
     state.userPostsBusy = false;
     render();
     loadUserCounts(userId);
-    sb.from('social_profiles')
+    var qProfile = sb.from('social_profiles')
       .select('id, nick, name, gender, city, bio, avatar_url, visibility, dm_policy, is_private, is_admin, is_moderator, created_at')
       .eq('id', userId)
-      .maybeSingle()
-      .then(function (res) {
-        if (state.userId !== userId) return;
-        if (res.error) { toast('Не удалось открыть профиль'); return; }
-        state.user = res.data || null;
-        if (!state.user) toast('Профиль недоступен');
-        render();
-      }).catch(function () {
-        if (state.userId === userId) toast('Нет связи с сервером');
-      });
+      .maybeSingle();
+    var qOut = sb.from('social_follows')
+      .select('status')
+      .eq('follower_id', me.id)
+      .eq('following_id', userId)
+      .maybeSingle();
+    var qIn = sb.from('social_follows')
+      .select('status')
+      .eq('follower_id', userId)
+      .eq('following_id', me.id)
+      .maybeSingle();
+    Promise.all([qProfile, qOut, qIn]).then(function (out) {
+      if (state.userId !== userId) return;
+      var res = out[0] || {};
+      if (res.error) { toast('Не удалось открыть профиль'); return; }
+      var outRow = out[1] && !out[1].error ? out[1].data : null;
+      if (outRow && outRow.status) state.follows[userId] = outRow.status;
+      else delete state.follows[userId];
+      var inRow = out[2] && !out[2].error ? out[2].data : null;
+      if (inRow && inRow.status === 'accepted') state.followers[userId] = true;
+      else delete state.followers[userId];
+      var u = res.data || null;
+      if (u) u.incomingRequest = !!(inRow && inRow.status === 'pending');
+      state.user = u;
+      if (!state.user) toast('Профиль недоступен');
+      render();
+    }).catch(function () {
+      if (state.userId === userId) toast('Нет связи с сервером');
+    });
   }
 
   function findProfile(id) {
@@ -4694,7 +4972,7 @@
     if (state.chatOther && state.chatOther.id === id) return state.chatOther;
     for (var r = 0; r < state.recs.length; r++) if (state.recs[r] && state.recs[r].id === id) return state.recs[r];
     for (var i = 0; i < state.people.length; i++) if (state.people[i].id === id) return state.people[i];
-    var lists = [state.feed, state.profilePosts, state.userPosts];
+    var lists = [state.feed, state.profilePosts, state.userPosts, state.recPosts];
     for (var l = 0; l < lists.length; l++) {
       for (var j = 0; j < lists[l].length; j++) {
         if (lists[l][j].authorId === id) return lists[l][j].author;
@@ -5020,6 +5298,15 @@
     if (state.view === 'feed') { loadFeed(true); return; }
     if (state.view === 'profile') { state.profilePostsLoaded = false; render(); return; }
     if (state.view === 'user') { state.userPostsLoaded = false; state.userPosts = []; render(); return; }
+    if (state.view === 'people') {
+      state.recsLoaded = false;
+      state.recsBusy = false;
+      state.recsSeq++;
+      state.recPosts = [];
+      state.recPostsLoaded = false;
+      render();
+      return;
+    }
     render();
   }
 
@@ -5098,7 +5385,7 @@
       if (res.error) { toast('Не удалось сохранить'); render(); return; }
       me = res.data;
       syncAccountProfile();
-      toast(next ? 'Профиль закрыт — новые подписчики после подтверждения' : 'Профиль открыт');
+      toast(next ? 'Профиль закрыт — записи и сообщения для подтверждённых подписчиков' : 'Профиль открыт');
       render();
       if (!next) {
         sb.from('social_follows').update({ status: 'accepted' }).eq('following_id', me.id).eq('status', 'pending').then(function () {
@@ -5144,14 +5431,27 @@
     });
   }
 
-  function answerFollowRequest(userId, accept) {
+  function answerFollowRequest(userId, accept, fromNotifications) {
     var done = function (message) {
       toast(message);
+      state.followRequests = (state.followRequests || []).filter(function (r) { return r && r.follower_id !== userId; });
+      if (state.user && state.user.id === userId) state.user.incomingRequest = false;
       loadFollowRequests().then(function () {
-        if (state.view === 'profile') render();
+        if (state.view === 'profile' || state.view === 'user') render();
       });
       loadMyCounts();
-      openFollowRequests();
+      if (fromNotifications) {
+        loadNotifications(false);
+        if (state.view === 'user' && state.userId === userId) render();
+        return;
+      }
+      var sheet = $('socialSheet');
+      var titleEl = $('socialSheetTitle');
+      if (sheet && !sheet.hidden && titleEl && titleEl.textContent === 'Заявки на подписку') {
+        openFollowRequests();
+      } else if (state.view === 'user' && state.userId === userId) {
+        render();
+      }
     };
     if (accept) {
       sb.from('social_follows')
@@ -5594,27 +5894,40 @@
     closeSheet();
     if (state.chatBusy) return;
     state.chatBusy = true;
-    var pair = conversationPair(me.id, otherId);
-    sb.from('social_conversations')
-      .select('id')
-      .eq('user_a', pair.user_a)
-      .eq('user_b', pair.user_b)
+    sb.from('social_profiles')
+      .select('id, nick, name, gender, avatar_url, dm_policy, is_private, bio')
+      .eq('id', otherId)
       .maybeSingle()
-      .then(function (res) {
-        if (res.data) return res.data;
-        return sb.from('social_conversations').insert(pair).select('id').single().then(function (ins) {
-          if (ins.error) throw ins.error;
-          return ins.data;
-        });
-      }).then(function (conv) {
-        return sb.from('social_profiles')
-          .select('id, nick, name, gender, avatar_url, dm_policy')
-          .eq('id', otherId)
+      .then(function (pres) {
+        var other = pres && !pres.error && pres.data ? pres.data : findProfile(otherId);
+        if (!other) {
+          state.chatBusy = false;
+          toast('Профиль не найден');
+          return null;
+        }
+        if (!dmAllowed(other)) {
+          state.chatBusy = false;
+          toast(dmHint(other) || 'Пользователь ограничил личные сообщения');
+          return null;
+        }
+        var pair = conversationPair(me.id, otherId);
+        return sb.from('social_conversations')
+          .select('id')
+          .eq('user_a', pair.user_a)
+          .eq('user_b', pair.user_b)
           .maybeSingle()
-          .then(function (p) { return { conv: conv, other: p.data || findProfile(otherId) }; });
+          .then(function (res) {
+            if (res.data) return res.data;
+            return sb.from('social_conversations').insert(pair).select('id').single().then(function (ins) {
+              if (ins.error) throw ins.error;
+              return ins.data;
+            });
+          }).then(function (conv) {
+            return { conv: conv, other: other };
+          });
       }).then(function (out) {
+        if (!out) return;
         state.chatBusy = false;
-        if (!out.other) { toast('Профиль не найден'); return; }
         state.activeChatId = out.conv.id;
         state.chatOther = out.other;
         state.messages = [];
@@ -6405,6 +6718,11 @@
 
   function sendMessage() {
     if (state.view === 'group') { sendGroupMessage(); return; }
+    if (state.chatOther && !dmAllowed(state.chatOther)) {
+      toast(dmHint(state.chatOther) || 'Сообщения ограничены');
+      render();
+      return;
+    }
     var input = $('chatInput');
     var text = input ? input.value.trim() : '';
     if (!text || !state.activeChatId || state.chatSending) return;
@@ -6453,6 +6771,8 @@
       state.recsLoaded = false;
       state.recsBusy = false;
       state.recsSeq++;
+      state.recPosts = [];
+      state.recPostsLoaded = false;
       if (onInput.peopleTimer) {
         clearTimeout(onInput.peopleTimer);
         onInput.peopleTimer = null;
@@ -6487,6 +6807,27 @@
     render();
     if (!state.feedBusy) loadFeed(true);
     return true;
+  }
+
+  function ensureCommunityHistoryGuard() {
+    if (communityHistoryGuard) return;
+    if (!session || !me || !state.ready) return;
+    if (state.view === 'feed' || state.view === 'setup' || state.view === 'auth') return;
+    communityHistoryGuard = true;
+    try { history.pushState({ yahyaCommunity: true }, '', location.href); } catch (e) {}
+  }
+
+  function onCommunityPopState() {
+    if (!session || !me) {
+      communityHistoryGuard = false;
+      return;
+    }
+    if (state.view === 'feed') {
+      communityHistoryGuard = false;
+      return;
+    }
+    communityHistoryGuard = false;
+    goToFeed();
   }
 
   function socialHandleBack() {
@@ -6625,6 +6966,19 @@
   }
 
   function notificationRow(n, unread) {
+    if (n.kind === 'request') {
+      return '<div class="card notif-row' + (unread ? ' unread' : '') + '" data-act="open-notification" data-id="' + esc(n.id) + '">' +
+        '<button type="button" class="notif-row-main" data-act="open-notification" data-id="' + esc(n.id) + '">' +
+          avatarHtml(n.actor, 'sm') +
+          '<span class="notif-text">' +
+            '<span class="notif-line">' + esc(notificationText(n)) + '</span>' +
+            '<span class="notif-time">' + esc(timeAgo(n.createdAt)) + '</span>' +
+          '</span>' +
+          (unread ? '<span class="notif-dot" aria-label="Непрочитанное"></span>' : '') +
+        '</button>' +
+        '<button type="button" class="btn gold small notif-accept-btn" data-act="follow-accept-notif" data-id="' + esc(n.actorId) + '">Принять</button>' +
+      '</div>';
+    }
     return '<button type="button" class="card notif-row' + (unread ? ' unread' : '') + '" data-act="open-notification" data-id="' + esc(n.id) + '">' +
       avatarHtml(n.actor, 'sm') +
       '<span class="notif-text">' +
@@ -6900,7 +7254,7 @@
         if (!c) { toast('Чат не найден'); return; }
         var otherId = c.user_a === me.id ? c.user_b : c.user_a;
         return sb.from('social_profiles')
-          .select('id, nick, name, gender, avatar_url, dm_policy')
+          .select('id, nick, name, gender, avatar_url, dm_policy, is_private, bio')
           .eq('id', otherId)
           .maybeSingle()
           .then(function (pres) {
@@ -7053,7 +7407,7 @@
           return;
         }
         var byId = {};
-        (res.data || []).map(mapPost).forEach(function (p) { byId[p.id] = p; });
+        filterVisiblePosts((res.data || []).map(mapPost)).forEach(function (p) { byId[p.id] = p; });
         var ordered = [];
         ids.forEach(function (id) { if (byId[id]) ordered.push(byId[id]); });
         state.bookmarks = ordered;
@@ -7159,7 +7513,7 @@
     renderSearchResults();
     if (state.searchTab === 'posts') {
       sb.from('social_posts')
-        .select('id, author_id, text, image_url, repost_of, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url)')
+        .select('id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url, is_private), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url, is_private)')
         .ilike('text', '%' + q + '%')
         .not('text', 'like', STORY_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
@@ -7169,7 +7523,7 @@
           if (seq !== state.searchSeq) return;
           state.searchBusy = false;
           state.searchLoaded = true;
-          state.searchPosts = res && !res.error ? (res.data || []).map(mapPost) : [];
+          state.searchPosts = res && !res.error ? filterVisiblePosts((res.data || []).map(mapPost)) : [];
           renderSearchResults();
         }).catch(function () {
           if (seq !== state.searchSeq) return;
@@ -7409,6 +7763,7 @@
     if (act === 'toggle-private') { togglePrivate(); return; }
     if (act === 'follow-requests') { openFollowRequests(); return; }
     if (act === 'follow-accept') { answerFollowRequest(id, true); return; }
+    if (act === 'follow-accept-notif') { answerFollowRequest(id, true, true); return; }
     if (act === 'follow-reject') { answerFollowRequest(id, false); return; }
     if (act === 'accounts') { openAccountsSheet(); return; }
     if (act === 'accounts-noop') { return; }
@@ -7496,7 +7851,7 @@
     }
     if (act === 'dm') {
       var d = el.getAttribute('data-v');
-      if (d && d !== me.dm_policy) updateMe({ dm_policy: d }, 'Настройка сохранена');
+      if (d) setDmPolicy(d);
       return;
     }
     if (act === 'theme') {
@@ -7652,6 +8007,7 @@
     document.addEventListener('pointerdown', onPageSwipeDown);
     document.addEventListener('pointerup', onPageSwipeUp);
     document.addEventListener('pointercancel', onPageSwipeCancel);
+    window.addEventListener('popstate', onCommunityPopState);
     document.addEventListener('contextmenu', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;

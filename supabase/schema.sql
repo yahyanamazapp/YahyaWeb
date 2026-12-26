@@ -8,7 +8,7 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.social_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  nick text not null check (char_length(nick) between 1 and 24 and nick = btrim(nick) and nick !~ '\s'),
+  nick text not null check (char_length(nick) between 3 and 24 and nick = btrim(nick) and nick !~ '\s'),
   name text not null default '' check (char_length(name) <= 60),
   gender text not null check (gender in ('m', 'f')),
   bio text not null default '' check (char_length(bio) <= 400),
@@ -28,7 +28,7 @@ alter table public.social_profiles add column if not exists is_moderator boolean
 alter table public.social_profiles add column if not exists is_private boolean not null default false;
 alter table public.social_profiles drop constraint if exists social_profiles_nick_check;
 alter table public.social_profiles add constraint social_profiles_nick_check
-  check (char_length(nick) between 1 and 24 and nick = btrim(nick) and nick !~ '\s');
+  check (char_length(nick) between 3 and 24 and nick = btrim(nick) and nick !~ '\s');
 
 create unique index if not exists social_profiles_nick_key on public.social_profiles (lower(nick));
 
@@ -232,6 +232,8 @@ language sql stable security definer set search_path = public as $$
       and sender is not null
       and sender <> recipient
       and not public.social_blocked(sender, recipient)
+      and (not p.is_private or public.social_follows(sender, recipient))
+      and (position('[[dm:following]]' in p.bio) = 0 or public.social_follows(recipient, sender))
       and (
         p.dm_policy = 'all'
         or (p.dm_policy = 'same' and p.gender = public.social_gender(sender))

@@ -3259,3 +3259,39 @@ html:is([data-theme="dark"], [data-theme="light"]) .progress-spinner {
   border-color: var(--line);
   border-top-color: var(--gold);
 }
+
+
+/* Лента рекомендаций и заявки в уведомлениях */
+.recs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.rec-posts-hint {
+  padding: 0 2px;
+}
+
+.rec-posts-section .social-list {
+  gap: 12px;
+}
+
+.notif-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif-accept-btn {
+  flex: none;
+  white-space: nowrap;
+}
