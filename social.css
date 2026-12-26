@@ -1710,6 +1710,8 @@ button.account-row {
   background: #020906;
   display: flex;
   justify-content: center;
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 body.story-open {

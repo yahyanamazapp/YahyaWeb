@@ -85,6 +85,9 @@
   var storyRemaining = STORY_DURATION_MS;
   var storyReplyBusy = false;
   var groupLeaveBusy = false;
+  var storySwipe = null;
+  var storySwipeGuardUntil = 0;
+  var storySwipeResetTimer = null;
 
   var state = {
     ready: false,
@@ -1223,8 +1226,112 @@
     if (!storyTimer) scheduleStoryTimer(storyRemaining > 0 ? storyRemaining : 200);
   }
 
+  function storyViewerPanel() {
+    var sv = $('storyViewer');
+    return sv ? sv.querySelector('.story-viewer-panel') : null;
+  }
+
+  function clearStorySwipeUi(panel) {
+    if (!panel) return;
+    panel.style.transition = '';
+    panel.style.transform = '';
+    panel.style.opacity = '';
+  }
+
+  function onStorySwipeDown(ev) {
+    if (!state.storyViewer) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (ev.isPrimary === false) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    if (!t.closest('#storyViewer')) return;
+    if (t.closest('input, textarea, select')) return;
+    storySwipe = {
+      id: ev.pointerId,
+      startX: ev.clientX || 0,
+      startY: ev.clientY || 0,
+      startAt: Date.now(),
+      dragging: false,
+      dy: 0
+    };
+  }
+
+  function onStorySwipeMove(ev) {
+    var sw = storySwipe;
+    if (!sw || ev.pointerId !== sw.id) return;
+    if (!state.storyViewer) {
+      storySwipe = null;
+      return;
+    }
+    var x = ev.clientX || 0;
+    var y = ev.clientY || 0;
+    var dx = x - sw.startX;
+    var dy = y - sw.startY;
+    if (!sw.dragging) {
+      if (dy > 12 && dy > Math.abs(dx) * 1.15) {
+        sw.dragging = true;
+        var panel = storyViewerPanel();
+        if (panel) panel.style.transition = 'none';
+        pauseStoryTimer();
+      } else {
+        return;
+      }
+    }
+    sw.dy = Math.max(0, dy);
+    var p = storyViewerPanel();
+    if (p) {
+      var maxDy = Math.max(160, window.innerHeight || 700);
+      var clamped = Math.min(sw.dy, maxDy);
+      p.style.transform = 'translateY(' + Math.round(clamped) + 'px)';
+      p.style.opacity = String(Math.max(0.55, 1 - clamped / 700));
+    }
+  }
+
+  function finishStorySwipe(ev, cancelled) {
+    var sw = storySwipe;
+    if (!sw || ev.pointerId !== sw.id) return;
+    storySwipe = null;
+    if (!state.storyViewer) return;
+    var panel = storyViewerPanel();
+    if (!sw.dragging) return;
+    var elapsed = Math.max(1, Date.now() - sw.startAt);
+    var velocity = sw.dy / elapsed;
+    var threshold = Math.min(110, Math.max(64, (window.innerHeight || 700) * 0.14));
+    var shouldClose = !cancelled && (sw.dy >= threshold || (sw.dy >= 36 && velocity >= 0.55));
+    if (shouldClose) {
+      storySwipeGuardUntil = Date.now() + 400;
+      closeStoryViewer();
+      return;
+    }
+    if (panel) {
+      panel.style.transition = 'transform 180ms ease, opacity 180ms ease';
+      panel.style.transform = 'translateY(0px)';
+      panel.style.opacity = '1';
+      if (storySwipeResetTimer) clearTimeout(storySwipeResetTimer);
+      storySwipeResetTimer = setTimeout(function () {
+        storySwipeResetTimer = null;
+        if (state.storyViewer) clearStorySwipeUi(panel);
+      }, 200);
+    }
+    var active = document.activeElement;
+    if (!active || active.id !== 'storyReplyInput') resumeStoryTimer();
+  }
+
+  function onStorySwipeUp(ev) {
+    finishStorySwipe(ev, false);
+  }
+
+  function onStorySwipeCancel(ev) {
+    finishStorySwipe(ev, true);
+  }
+
   function hideStoryViewer() {
     clearStoryTimer();
+    if (storySwipeResetTimer) {
+      clearTimeout(storySwipeResetTimer);
+      storySwipeResetTimer = null;
+    }
+    storySwipe = null;
     state.storyViewer = null;
     var sv = $('storyViewer');
     if (sv) {
@@ -2489,6 +2596,7 @@
   }
 
   function onPostDoubleTap(ev) {
+    if (Date.now() < storySwipeGuardUntil) return;
     var t = ev.target;
     if (!t || !t.closest) return;
     if (t.closest('button, a, input, textarea, select, video, audio')) {
@@ -6578,6 +6686,7 @@
   // MARK: - Events
 
   function onClick(ev) {
+    if (Date.now() < storySwipeGuardUntil) return;
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
@@ -6964,6 +7073,10 @@
     document.addEventListener('pointermove', onChatPointerMove);
     document.addEventListener('pointerup', cancelChatLongPress);
     document.addEventListener('pointercancel', cancelChatLongPress);
+    document.addEventListener('pointerdown', onStorySwipeDown);
+    document.addEventListener('pointermove', onStorySwipeMove);
+    document.addEventListener('pointerup', onStorySwipeUp);
+    document.addEventListener('pointercancel', onStorySwipeCancel);
     document.addEventListener('contextmenu', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
