@@ -592,6 +592,9 @@
     if (text.indexOf('один из лучших ваших дней — это пятница') !== -1) {
       return 'Сунан Абу Дауда, 1047 · Сунан Ибн Маджи, 1085';
     }
+    if (text.indexOf('чьими последними словами') !== -1) {
+      return 'Сунан Абу Дауда, 3116 · передал Муаз ибн Джабаль';
+    }
     return 'Сахих аль-Бухари';
   }
 
@@ -916,6 +919,7 @@
     var hadith = state.hadiths[index];
     if (!hadith) return false;
     var extra = state.extras[index];
+    if (extra && extra.audio) return true;
     var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
     return quranAyahUrls(source).length > 0;
   }
@@ -975,9 +979,11 @@
       var hadith = state.hadiths[index];
       if (!hadith) return;
       var extra = state.extras[index];
+      var urls = [];
+      if (extra && extra.audio) urls.push(extra.audio);
       var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
-      var ayahUrls = quranAyahUrls(source);
-      if (ayahUrls.length) playAudioQueue(key, ayahUrls);
+      urls = urls.concat(quranAyahUrls(source));
+      if (urls.length) playAudioQueue(key, urls);
     }
   }
 
