@@ -825,7 +825,7 @@
 
   // MARK: - Audio
 
-  var audioState = { el: null, urls: [], index: 0, onFail: null, activeKey: '' };
+  var audioState = { el: null, urls: [], index: 0, activeKey: '' };
 
   function pad3(n) {
     return String(n).padStart(3, '0');
@@ -870,15 +870,9 @@
       audioState.el.onerror = null;
       audioState.el = null;
     }
-    if ('speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (e) {}
-    }
     audioState.activeKey = '';
     audioState.urls = [];
     audioState.index = 0;
-    audioState.onFail = null;
     updateAudioButtons();
   }
 
@@ -888,8 +882,7 @@
       stopAudio();
       return;
     }
-    var attemptIndex = audioState.index;
-    var audio = new Audio(urls[attemptIndex]);
+    var audio = new Audio(urls[audioState.index]);
     audioState.el = audio;
     audio.onended = function () {
       if (audioState.el !== audio) return;
@@ -898,59 +891,33 @@
     };
     function failed() {
       if (audioState.el !== audio) return;
-      var callback = audioState.onFail;
       stopAudio();
-      if (callback && attemptIndex === 0) callback();
     }
     audio.onerror = failed;
     audio.play().catch(failed);
   }
 
-  function playAudioQueue(key, urls, onFail) {
+  function playAudioQueue(key, urls) {
     stopAudio();
     audioState.activeKey = key;
     audioState.urls = urls;
     audioState.index = 0;
-    audioState.onFail = onFail;
     updateAudioButtons();
     playNextAudio();
   }
 
-  function speakText(key, text) {
-    if (!('speechSynthesis' in window) || !text) {
-      stopAudio();
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      var utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ru-RU';
-      utterance.rate = 0.93;
-      utterance.pitch = 0.9;
-      var voices = window.speechSynthesis.getVoices() || [];
-      var voice = null;
-      for (var i = 0; i < voices.length; i++) {
-        if (voices[i].lang && voices[i].lang.toLowerCase().indexOf('ru') === 0) {
-          if (/yuri|dmitr|pavel|maxim|mуж|male/i.test(voices[i].name || '')) {
-            voice = voices[i];
-            break;
-          }
-          if (!voice) voice = voices[i];
-        }
-      }
-      if (voice) utterance.voice = voice;
-      utterance.onend = function () {
-        if (audioState.activeKey === key) stopAudio();
-      };
-      utterance.onerror = function () {
-        if (audioState.activeKey === key) stopAudio();
-      };
-      audioState.activeKey = key;
-      updateAudioButtons();
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      stopAudio();
-    }
+  function duaHasAudio(dua) {
+    if (!dua) return false;
+    if (dua.audio) return true;
+    return quranAyahUrls(dua.source).length > 0;
+  }
+
+  function hadithHasAudio(index) {
+    var hadith = state.hadiths[index];
+    if (!hadith) return false;
+    var extra = state.extras[index];
+    var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
+    return quranAyahUrls(source).length > 0;
   }
 
   function findDua(id) {
@@ -991,23 +958,16 @@
         ayatUrls.push('https://everyayah.com/data/Alafasy_128kbps/' +
           ('00' + featured.sura).slice(-3) + ('00' + featured.ayah).slice(-3) + '.mp3');
       }
-      playAudioQueue(key, ayatUrls, function () {
-        speakText(key, featured.translation);
-      });
+      playAudioQueue(key, ayatUrls);
       return;
     }
     if (key.indexOf('dua:') === 0) {
       var dua = findDua(key.slice(4));
       if (!dua) return;
-      var text = dua.translation || dua.transcription || '';
       var urls = [];
       if (dua.audio) urls.push(dua.audio);
       urls = urls.concat(quranAyahUrls(dua.source));
-      if (urls.length) {
-        playAudioQueue(key, urls, function () { speakText(key, text); });
-      } else {
-        speakText(key, text);
-      }
+      if (urls.length) playAudioQueue(key, urls);
       return;
     }
     if (key.indexOf('hadith:') === 0) {
@@ -1016,13 +976,8 @@
       if (!hadith) return;
       var extra = state.extras[index];
       var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
-      var spoken = hadith + (extra ? ' ' + extra.transcription : '');
       var ayahUrls = quranAyahUrls(source);
-      if (ayahUrls.length) {
-        playAudioQueue(key, ayahUrls, function () { speakText(key, spoken); });
-      } else {
-        speakText(key, spoken);
-      }
+      if (ayahUrls.length) playAudioQueue(key, ayahUrls);
     }
   }
 
@@ -2174,7 +2129,7 @@
         '<p class="card-text">' + esc(hadith) + '</p>' +
         '<p class="card-source">' + esc(hadithSource(hadith)) + '</p>' +
         '<div class="card-actions">' +
-          listenButton('hadith:' + hadithIndex) +
+          (hadithHasAudio(hadithIndex) ? listenButton('hadith:' + hadithIndex) : '') +
           '<button type="button" class="btn small" id="homeShare">' + ICONS.story + '<span>Поделиться</span></button>' +
           '<button type="button" class="icon-btn favorite-btn' + (isFav ? ' active' : '') + '" id="homeFav" aria-label="В избранное">' + (isFav ? ICONS.heartFill : ICONS.heart) + '</button>' +
         '</div>' +
@@ -2752,7 +2707,7 @@
           '<p class="card-text">' + esc(text) + '</p>' +
           '<p class="card-source">' + esc(hadithSource(text)) + '</p>' +
           '<div class="card-actions">' +
-            listenButton('hadith:' + i) +
+            (hadithHasAudio(i) ? listenButton('hadith:' + i) : '') +
             '<button type="button" class="btn small" data-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
             '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
@@ -2852,7 +2807,7 @@
           '<p class="card-text">' + esc(dua.translation || '') + '</p>' +
           (dua.source ? '<p class="card-source">' + esc(dua.source) + '</p>' : '') +
           '<div class="card-actions">' +
-            listenButton('dua:' + dua.id) +
+            (duaHasAudio(dua) ? listenButton('dua:' + dua.id) : '') +
             '<button type="button" class="btn small" data-dua-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
             '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-dua-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
@@ -3073,7 +3028,7 @@
             '<p class="card-text">' + esc(dua.translation || '') + '</p>' +
             (dua.source ? '<p class="card-source">' + esc(dua.source) + '</p>' : '') +
             '<div class="card-actions">' +
-              listenButton('dua:' + dua.id) +
+              (duaHasAudio(dua) ? listenButton('dua:' + dua.id) : '') +
               '<button type="button" class="btn small" data-fav-dua-share="' + esc(dua.id) + '">' + ICONS.story + '<span>Поделиться</span></button>' +
               '<button type="button" class="icon-btn favorite-btn active" data-fav-dua-remove="' + esc(dua.id) + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
             '</div>' +
@@ -3104,7 +3059,7 @@
             '<p class="card-text">' + esc(text) + '</p>' +
             '<p class="card-source">' + esc(hadithSource(text)) + '</p>' +
             '<div class="card-actions">' +
-              listenButton('hadith:' + index) +
+              (hadithHasAudio(index) ? listenButton('hadith:' + index) : '') +
               '<button type="button" class="btn small" data-fav-share="' + index + '">' + ICONS.story + '<span>Поделиться</span></button>' +
               '<button type="button" class="icon-btn favorite-btn active" data-fav-remove="' + index + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
             '</div>' +
