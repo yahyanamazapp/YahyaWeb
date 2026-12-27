@@ -70,6 +70,7 @@
     bellOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 5 4 3v2H6v-2l4-3-1-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     reply: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12h8.5a5.5 5.5 0 0 1 5.5 5.5V18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7M10 10.5v6.5M14 10.5v6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 1 0-5.7l2.3-2.3a4 4 0 0 1 5.7 5.7l-1.2 1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 10a4 4 0 0 1 0 5.7l-2.3 2.3a4 4 0 0 1-5.7-5.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     telegram: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3.5 3 10.7l6 2.2 2.2 6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/><path d="m9 12.9 12-9.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.6a8 8 0 0 1-11.6 7.1L4 20l1.4-4.1A8 8 0 1 1 20 11.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.2 8.7c.7 2.8 2.6 4.7 5.4 5.4l1.2-1.4 1.8.9c-.3 1.6-1.6 2.1-3.1 1.8-2.9-.6-5.1-2.8-5.7-5.7-.3-1.5.2-2.8 1.8-3.1l.9 1.8Z" fill="currentColor"/></svg>',
@@ -117,6 +118,7 @@
   var lpX = 0;
   var lpY = 0;
   var reactionBusy = false;
+  var deleteMessageBusy = false;
   var mentionTimer = null;
   var mentionSeq = 0;
   var mentionInputId = null;
@@ -1007,6 +1009,7 @@
     groupMembersSheet = null;
     groupAddSheet = null;
     groupMemberBusy = false;
+    deleteMessageBusy = false;
     state.activeChatId = null;
     state.chatOther = null;
     state.messages = [];
@@ -9348,9 +9351,26 @@
     }
   }
 
+  function findChatMessageById(messageId) {
+    if (!messageId) return null;
+    var list = state.view === 'group' ? state.groupMessages : state.messages;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === messageId) return list[i];
+    }
+    return null;
+  }
+
+  function isOwnChatMessage(messageId) {
+    var m = findChatMessageById(messageId);
+    if (!m || !me) return false;
+    if (state.view === 'group') return m.senderId === me.id;
+    return m.sender_id === me.id;
+  }
+
   function openReactionPicker(messageId) {
     if (!me || !messageId) return;
     var mine = myReactionFor(messageId);
+    var own = isOwnChatMessage(messageId);
     var html = '<div class="msg-menu">' +
       '<div class="reaction-picker">';
     for (var i = 0; i < REACTION_EMOJIS.length; i++) {
@@ -9358,10 +9378,75 @@
       html += '<button type="button" class="reaction-option' + (mine && mine.emoji === e ? ' selected' : '') + '" data-act="react-message" data-id="' + esc(messageId) + '" data-emoji="' + esc(e) + '">' + e + '</button>';
     }
     html += '</div>' +
-      '<button type="button" class="msg-menu-item" data-act="reply-message" data-id="' + esc(messageId) + '">' + ICON.reply + '<span>Ответить</span></button>' +
-    '</div>' +
-    '<p class="hint" style="padding:6px 0 0">Нажмите на свою реакцию, чтобы убрать её.</p>';
+      '<button type="button" class="msg-menu-item" data-act="reply-message" data-id="' + esc(messageId) + '">' + ICON.reply + '<span>Ответить</span></button>';
+    if (own) {
+      html += '<button type="button" class="msg-menu-item msg-menu-delete" data-act="ask-delete-message" data-id="' + esc(messageId) + '">' + ICON.trash + '<span>Удалить</span></button>';
+    }
+    html += '</div>' +
+      '<p class="hint" style="padding:6px 0 0">Нажмите на свою реакцию, чтобы убрать её.</p>';
     openSheet('Сообщение', html);
+  }
+
+  function openDeleteMessageSheet(messageId) {
+    if (!me || !messageId || !isOwnChatMessage(messageId)) return;
+    var html = '<div class="form-stack">' +
+      '<p class="hint" style="padding:0">Удалить сообщение? Оно исчезнет у всех участников чата.</p>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="confirm-delete-message" data-id="' + esc(messageId) + '">Удалить</button>' +
+        '<button type="button" class="btn small" data-act="cancel-delete-message">Отмена</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('Удалить сообщение', html);
+  }
+
+  function deleteOwnMessage(messageId) {
+    if (!me || !messageId || deleteMessageBusy) return;
+    if (!isOwnChatMessage(messageId)) return;
+    var group = state.view === 'group';
+    var scopeId = group ? state.activeGroupId : state.activeChatId;
+    if (!scopeId) return;
+    deleteMessageBusy = true;
+    var req = group
+      ? sb.from('social_comments').delete().eq('id', messageId).eq('author_id', me.id)
+      : sb.from('social_messages').delete().eq('id', messageId).eq('sender_id', me.id);
+    req.then(function (res) {
+      deleteMessageBusy = false;
+      if (res && res.error) {
+        toast('Не удалось удалить сообщение');
+        return;
+      }
+      if (group) {
+        if (state.view === 'group' && state.activeGroupId === scopeId) {
+          state.groupMessages = state.groupMessages.filter(function (m) { return m.id !== messageId; });
+          delete state.groupReactions[messageId];
+          if (state.chatReply && state.chatReply.scope === 'group' && state.chatReply.chatId === scopeId && state.chatReply.messageId === messageId) {
+            state.chatReply = null;
+            syncChatReplyUi();
+          }
+          if (voiceAudioId === messageId) stopVoicePlayback();
+          renderChatMessages();
+        }
+        loadGroups();
+      } else {
+        if (state.view === 'chat' && state.activeChatId === scopeId) {
+          state.messages = state.messages.filter(function (m) { return m.id !== messageId; });
+          delete state.reactions[messageId];
+          if (state.chatReply && state.chatReply.scope === 'chat' && state.chatReply.chatId === scopeId && state.chatReply.messageId === messageId) {
+            state.chatReply = null;
+            syncChatReplyUi();
+          }
+          if (voiceAudioId === messageId) stopVoicePlayback();
+          renderChatMessages();
+        }
+        loadChats();
+      }
+      closeSheet();
+      toast('Сообщение удалено');
+      loadNotifications(false);
+    }).catch(function () {
+      deleteMessageBusy = false;
+      toast('Нет связи с сервером');
+    });
   }
 
   function toggleReaction(messageId, emoji) {
@@ -11229,6 +11314,9 @@
     if (act === 'reaction-chip') { toggleReaction(id, el.getAttribute('data-emoji') || ''); return; }
     if (act === 'reply-message') { startMessageReply(id); return; }
     if (act === 'cancel-message-reply') { cancelMessageReply(); return; }
+    if (act === 'ask-delete-message') { openDeleteMessageSheet(id); return; }
+    if (act === 'confirm-delete-message') { deleteOwnMessage(id); return; }
+    if (act === 'cancel-delete-message') { closeSheet(); return; }
     if (act === 'jump-to-message') { focusChatMessage(id); return; }
     if (act === 'pick-mention') { pickMention(el); return; }
     if (act === 'pick-hashtag') { pickHashtag(el); return; }
