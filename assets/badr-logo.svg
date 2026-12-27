@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 3050">
+  <rect width="2400" height="3050" rx="275" fill="#000000"/>
+  <rect x="4" y="4" width="2392" height="3042" rx="271" fill="none" stroke="#1E1E1E" stroke-width="8"/>
+  <circle cx="1200" cy="850" r="425" fill="#FFFFFF"/>
+  <circle cx="1294.4" cy="779.2" r="410.8" fill="#000000"/>
+  <text x="1200" y="2175" text-anchor="middle" fill="#FFFFFF" font-family="Didot, 'Bodoni 72', 'Times New Roman', serif" font-size="525" font-weight="400" letter-spacing="25">БАДР</text>
+  <text x="1200" y="2500" text-anchor="middle" fill="#FFFFFF" font-family="Didot, 'Bodoni 72', 'Times New Roman', serif" font-size="100" font-weight="400" letter-spacing="37.5">СООБЩЕСТВО</text>
+</svg>

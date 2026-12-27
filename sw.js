@@ -1,4 +1,4 @@
-var CACHE_NAME = 'yahya-web-v68';
+var CACHE_NAME = 'yahya-web-v69';
 var PRECACHE = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ var PRECACHE = [
   './vendor/supabase.js',
   './manifest.webmanifest',
   './assets/logo.png',
+  './assets/badr-logo.svg',
   './assets/icon-1024.png',
   './assets/ayah-2-183.mp3',
   './data/hadiths.json',

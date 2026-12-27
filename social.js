@@ -23,9 +23,12 @@
   var COMMENT_LIKE_PREFIX = '[[clike]]';
   var COMMENT_REPLY_PREFIX = '[[reply]]';
   var STORY_PREFIX = '[[story]]';
+  var HIGHLIGHT_PREFIX = '[[highlight]]';
   var STORY_TTL_MS = 24 * 60 * 60 * 1000;
   var STORY_DURATION_MS = 5000;
   var STORY_MAX_TEXT = 200;
+  var HIGHLIGHT_TITLE_MAX = 30;
+  var MAX_HIGHLIGHT_ITEMS = 8;
   var GROUP_PREFIX = '[[group]]';
   var GROUP_MEMBER_PREFIX = '[[gmember]]';
   var GROUP_LEAVE_PREFIX = '[[gleave]]';
@@ -100,6 +103,7 @@
   var storyTimer = null;
   var storyDeadline = 0;
   var storyRemaining = STORY_DURATION_MS;
+  var highlightTimer = null;
   var storyReplyBusy = false;
   var groupLeaveBusy = false;
   var storySwipe = null;
@@ -138,6 +142,12 @@
     storyCreate: null,
     storyText: '',
     storyViewer: null,
+    highlightsByUser: {},
+    highlightOwnerId: null,
+    highlightSelected: null,
+    highlightIndex: 0,
+    highlightEditor: null,
+    highlightPickStory: null,
     closePeople: [],
     closePeopleLoaded: false,
     chatsPromise: null,
@@ -800,6 +810,12 @@
     resetStoryCreate();
     hideStoryViewer();
     closePhotoViewer();
+    stopHighlightTimer();
+    resetHighlightSheets();
+    state.highlightsByUser = {};
+    state.highlightOwnerId = null;
+    state.highlightSelected = null;
+    state.highlightIndex = 0;
     state.closePeople = [];
     state.closePeopleLoaded = false;
     state.chatsPromise = null;
@@ -1116,10 +1132,10 @@
     if (state.view === 'feed') activeTab = 'feed';
     else if (state.view === 'people') activeTab = 'people';
     else if (state.view === 'chats' || state.view === 'chat' || state.view === 'group') activeTab = 'chats';
-    else if (state.view === 'profile' || state.view === 'admin' || state.view === 'settings' || state.view === 'bookmarks') activeTab = 'profile';
+    else if (state.view === 'profile' || state.view === 'admin' || state.view === 'settings' || state.view === 'bookmarks' || state.view === 'highlights') activeTab = 'profile';
     else if (state.view === 'notifications' || state.view === 'search') {
       var pv = state.prevView;
-      activeTab = pv === 'people' ? 'people' : (pv === 'chats' || pv === 'chat' || pv === 'group' ? 'chats' : (pv === 'profile' || pv === 'settings' || pv === 'admin' || pv === 'user' ? 'profile' : 'feed'));
+      activeTab = pv === 'people' ? 'people' : (pv === 'chats' || pv === 'chat' || pv === 'group' ? 'chats' : (pv === 'profile' || pv === 'settings' || pv === 'admin' || pv === 'user' || pv === 'highlights' ? 'profile' : 'feed'));
     }
     var tabs = document.querySelectorAll('#socialTabbar .tab');
     for (var i = 0; i < tabs.length; i++) {
@@ -1127,6 +1143,7 @@
     }
     root.className = 'view social-view' + (state.view === 'chat' || state.view === 'group' ? ' chat-view' : '');
     if (state.view !== 'chat' && state.view !== 'group') stopChatPolling();
+    if (state.view !== 'highlights') stopHighlightTimer();
     if (!state.ready) {
       root.innerHTML = '<div class="social-center"><div class="progress-spinner"></div><p class="hint">Загрузка…</p></div>';
       return;
@@ -1144,6 +1161,7 @@
     if (state.view === 'settings') { renderSettingsScreen(root); return; }
     if (state.view === 'bookmarks') { renderBookmarks(root); return; }
     if (state.view === 'user') { renderUser(root); return; }
+    if (state.view === 'highlights') { renderHighlights(root); return; }
     if (state.view === 'admin') { renderAdmin(root); return; }
     if (state.view === 'notifications') { renderNotifications(root); return; }
     if (state.view === 'search') { renderSearch(root); return; }
@@ -1154,8 +1172,8 @@
     var saved = currentLocalConfig() || {};
     root.innerHTML =
       '<div class="social-hero">' +
-        '<img class="social-hero-logo" src="assets/logo.png" alt="Яхья">' +
-        '<h1>Сообщество Яхьи</h1>' +
+        '<img class="social-hero-logo" src="assets/badr-logo.svg" alt="Бадр">' +
+        '<h1>Сообщество Бадр</h1>' +
         '<p class="hint">Лента, фотографии и личные сообщения. Соцсеть работает на бесплатной базе Supabase — её нужно подключить один раз.</p>' +
       '</div>' +
       '<div class="card">' +
@@ -1189,8 +1207,8 @@
         ? '<div class="card"><p class="eyebrow">Из Яхья</p><p class="hint" style="padding:0">После входа откроется новая запись с готовой карточкой — останется нажать «Опубликовать».</p></div>'
         : '') +
       '<div class="social-hero">' +
-        '<img class="social-hero-logo" src="assets/logo.png" alt="Яхья">' +
-        '<h1>' + (adding ? 'Другой аккаунт' : 'Сообщество') + '</h1>' +
+        '<img class="social-hero-logo" src="assets/badr-logo.svg" alt="Бадр">' +
+        '<h1>' + (adding ? 'Другой аккаунт' : 'Бадр') + '</h1>' +
         '<p class="hint">Один аккаунт: лента, фотографии, личные сообщения. При регистрации выберите пол — он нужен для настроек видимости и после регистрации не меняется.</p>' +
       '</div>' +
       '<div class="card">' +
@@ -1224,7 +1242,7 @@
   function renderRecover(root) {
     root.innerHTML =
       '<div class="social-hero">' +
-        '<img class="social-hero-logo" src="assets/logo.png" alt="Яхья">' +
+        '<img class="social-hero-logo" src="assets/badr-logo.svg" alt="Бадр">' +
         '<h1>Новый пароль</h1>' +
         '<p class="hint">Придумайте новый пароль для входа в сообщество.</p>' +
       '</div>' +
@@ -1713,7 +1731,10 @@
     var footer;
     if (mine) {
       var views = (item.viewIds || []).length;
-      footer = '<div class="story-views">' + (views ? (views + ' ' + viewsWord(views)) : 'Пока нет просмотров') + '</div>';
+      footer = '<div class="story-own-foot">' +
+        '<div class="story-views">' + (views ? (views + ' ' + viewsWord(views)) : 'Пока нет просмотров') + '</div>' +
+        '<button type="button" class="btn small story-hl-btn" data-act="story-to-highlight" data-id="' + esc(item.id) + '">В актуальное</button>' +
+      '</div>';
     } else {
       footer = '<div class="story-reply">' +
         '<input class="social-input story-reply-input" id="storyReplyInput" type="text" maxlength="1000" placeholder="Ответить…" autocomplete="off">' +
@@ -1929,6 +1950,576 @@
         renderStoryCreateSheet();
       }
       toast('Не удалось опубликовать историю');
+    });
+  }
+
+  // MARK: - Актуальное
+
+  function parseHighlightRow(row) {
+    if (!row || !row.id) return null;
+    var s = String(row.text || '');
+    if (s.indexOf(HIGHLIGHT_PREFIX) !== 0) return null;
+    var data = null;
+    try {
+      data = JSON.parse(s.slice(HIGHLIGHT_PREFIX.length));
+    } catch (e) {
+      return null;
+    }
+    if (!data || typeof data !== 'object') return null;
+    var title = typeof data.t === 'string' ? data.t.trim().slice(0, HIGHLIGHT_TITLE_MAX) : '';
+    if (!title) title = 'Актуальное';
+    var cover = typeof data.c === 'string' && /^https?:\/\//i.test(data.c) ? data.c : '';
+    var items = [];
+    (Array.isArray(data.items) ? data.items : []).forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var img = typeof it.i === 'string' && /^https?:\/\//i.test(it.i) ? it.i : '';
+      var txt = typeof it.t === 'string' ? it.t.slice(0, STORY_MAX_TEXT) : '';
+      if (!img && !txt) return;
+      items.push({
+        img: img,
+        txt: txt,
+        sid: typeof it.s === 'string' ? it.s.slice(0, 64) : ''
+      });
+    });
+    items = items.slice(0, MAX_HIGHLIGHT_ITEMS);
+    if (!items.length) return null;
+    return {
+      id: row.id,
+      authorId: row.author_id || '',
+      title: title,
+      cover: cover,
+      items: items,
+      createdAt: row.created_at || ''
+    };
+  }
+
+  function serializeHighlight(title, coverUrl, items) {
+    var data = {
+      t: String(title || '').trim().slice(0, HIGHLIGHT_TITLE_MAX),
+      c: String(coverUrl || ''),
+      items: (items || []).slice(0, MAX_HIGHLIGHT_ITEMS).map(function (it) {
+        return {
+          i: it.img || '',
+          t: (it.txt || '').slice(0, STORY_MAX_TEXT),
+          s: it.sid || ''
+        };
+      })
+    };
+    return HIGHLIGHT_PREFIX + JSON.stringify(data);
+  }
+
+  function highlightsFor(ownerId) {
+    if (!state.highlightsByUser || typeof state.highlightsByUser !== 'object') state.highlightsByUser = {};
+    if (!state.highlightsByUser[ownerId]) {
+      state.highlightsByUser[ownerId] = { list: [], loaded: false, busy: false, seq: 0, promise: null };
+    }
+    return state.highlightsByUser[ownerId];
+  }
+
+  function loadHighlights(ownerId, force) {
+    if (!me || !ownerId) return Promise.resolve([]);
+    var entry = highlightsFor(ownerId);
+    if (!force && entry.loaded) return Promise.resolve(entry.list);
+    if (entry.busy && entry.promise) return entry.promise;
+    entry.busy = true;
+    var seq = ++entry.seq;
+    var p = sb.from('social_posts')
+      .select('id, author_id, text, created_at')
+      .like('text', HIGHLIGHT_PREFIX + '%')
+      .eq('author_id', ownerId)
+      .order('created_at', { ascending: true })
+      .limit(50)
+      .then(function (res) {
+        if (seq !== entry.seq) return entry.list;
+        entry.busy = false;
+        entry.loaded = true;
+        if (!res || res.error) return entry.list;
+        entry.list = (res.data || []).map(parseHighlightRow).filter(Boolean);
+        return entry.list;
+      }).catch(function () {
+        if (seq === entry.seq) {
+          entry.busy = false;
+          entry.loaded = true;
+        }
+        return entry.list;
+      });
+    entry.promise = p;
+    return p;
+  }
+
+  function cacheHighlightAdd(ownerId, h) {
+    if (!h) return;
+    var entry = highlightsFor(ownerId);
+    entry.list = (entry.list || []).filter(function (x) { return x.id !== h.id; }).concat([h]);
+    entry.loaded = true;
+    entry.busy = false;
+  }
+
+  function cacheHighlightReplace(ownerId, h) {
+    if (!h) return;
+    var entry = highlightsFor(ownerId);
+    entry.list = (entry.list || []).map(function (x) { return x.id === h.id ? h : x; });
+    entry.loaded = true;
+  }
+
+  function highlightItemsWord(n) {
+    var count = Number(n) || 0;
+    var m10 = count % 10;
+    var m100 = count % 100;
+    if (m10 === 1 && m100 !== 11) return 'история';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'истории';
+    return 'историй';
+  }
+
+  function highlightCoverHtml(h) {
+    if (h && h.cover) {
+      return '<img class="hl-cover-img" src="' + esc(h.cover) + '" alt="">';
+    }
+    var fallback = h && h.title ? String(h.title).charAt(0).toUpperCase() : 'А';
+    return '<span class="hl-cover-fallback">' + esc(fallback) + '</span>';
+  }
+
+  function highlightsRailHtml(ownerId, list, isOwner, selectedId) {
+    var html = '<div class="hl-rail" aria-label="Актуальное">';
+    for (var i = 0; i < list.length; i++) {
+      var h = list[i];
+      html += '<button type="button" class="hl-item' + (selectedId === h.id ? ' active' : '') + '" data-act="open-highlight" data-id="' + esc(h.id) + '" data-owner="' + esc(ownerId) + '">' +
+        '<span class="hl-ring"><span class="hl-cover">' + highlightCoverHtml(h) + '</span></span>' +
+        '<span class="hl-label">' + esc(h.title) + '</span>' +
+      '</button>';
+    }
+    if (isOwner) {
+      html += '<button type="button" class="hl-item hl-add-item" data-act="new-highlight" aria-label="Добавить актуальное">' +
+        '<span class="hl-ring hl-ring-add"><span class="hl-cover hl-cover-add">+</span></span>' +
+        '<span class="hl-label">Добавить</span>' +
+      '</button>';
+    }
+    return html + '</div>';
+  }
+
+  function revokeHighlightPic(pic) {
+    if (pic && pic.blob && pic.url) {
+      try { URL.revokeObjectURL(pic.url); } catch (e) {}
+    }
+  }
+
+  function resetHighlightSheets() {
+    if (state.highlightEditor) {
+      revokeHighlightPic(state.highlightEditor.cover);
+      revokeHighlightPic(state.highlightEditor.image);
+      state.highlightEditor = null;
+    }
+    if (state.highlightPickStory) {
+      revokeHighlightPic(state.highlightPickStory.cover);
+      state.highlightPickStory = null;
+    }
+  }
+
+  function openHighlight(ownerId, highlightId) {
+    if (!me) return;
+    closeSheet();
+    state.highlightOwnerId = ownerId || me.id;
+    state.highlightSelected = highlightId || null;
+    state.highlightIndex = 0;
+    if (state.view !== 'highlights') state.prevView = state.view;
+    state.view = 'highlights';
+    render();
+    loadHighlights(state.highlightOwnerId).then(function () {
+      if (state.view === 'highlights' && state.highlightOwnerId === ownerId) render();
+    });
+  }
+
+  function backFromHighlights() {
+    stopHighlightTimer();
+    var ownerId = state.highlightOwnerId;
+    if (ownerId && ownerId !== me.id) {
+      if (state.user && state.user.id === ownerId) {
+        state.view = 'user';
+        render();
+        return;
+      }
+      openUser(ownerId);
+      return;
+    }
+    state.view = 'profile';
+    render();
+  }
+
+  function stopHighlightTimer() {
+    if (highlightTimer) {
+      clearTimeout(highlightTimer);
+      highlightTimer = null;
+    }
+  }
+
+  function scheduleHighlightTimer(highlight) {
+    stopHighlightTimer();
+    if (!highlight || state.view !== 'highlights') return;
+    var items = highlight.items || [];
+    var idx = state.highlightIndex || 0;
+    if (!items.length || idx >= items.length - 1) return;
+    highlightTimer = setTimeout(function () {
+      highlightTimer = null;
+      if (state.view !== 'highlights') return;
+      var ownerId = state.highlightOwnerId || me.id;
+      var entry = highlightsFor(ownerId);
+      var cur = null;
+      for (var i = 0; i < entry.list.length; i++) {
+        if (entry.list[i].id === state.highlightSelected) { cur = entry.list[i]; break; }
+      }
+      if (!cur) return;
+      var max = (cur.items || []).length - 1;
+      if (state.highlightIndex < max) {
+        state.highlightIndex++;
+        render();
+      }
+    }, STORY_DURATION_MS);
+  }
+
+  function stepHighlight(delta) {
+    var ownerId = state.highlightOwnerId || me.id;
+    var entry = highlightsFor(ownerId);
+    var selected = null;
+    for (var i = 0; i < entry.list.length; i++) {
+      if (entry.list[i].id === state.highlightSelected) { selected = entry.list[i]; break; }
+    }
+    if (!selected) return;
+    var items = selected.items || [];
+    if (!items.length) return;
+    var idx = (state.highlightIndex || 0) + delta;
+    if (idx < 0) idx = 0;
+    if (idx > items.length - 1) idx = items.length - 1;
+    state.highlightIndex = idx;
+    render();
+  }
+
+  function highlightViewerHtml(h) {
+    var items = h.items || [];
+    var idx = Math.max(0, Math.min(state.highlightIndex || 0, items.length - 1));
+    state.highlightIndex = idx;
+    var item = items[idx];
+    var bars = '';
+    for (var i = 0; i < items.length; i++) {
+      var cls = i < idx ? ' done' : (i === idx ? ' current' : '');
+      bars += '<span class="story-bar' + cls + '"><span class="story-bar-fill"' +
+        (cls === ' current' ? ' style="animation-duration:' + STORY_DURATION_MS + 'ms"' : '') +
+        '></span></span>';
+    }
+    var media = item.img
+      ? '<img class="hl-image" src="' + esc(item.img) + '" alt="">'
+      : '<div class="hl-text-only"><p class="hl-text-card">' + esc(item.txt || '') + '</p></div>';
+    var caption = item.img && item.txt ? '<div class="hl-caption">' + esc(item.txt) + '</div>' : '';
+    var nav = '';
+    if (items.length > 1) {
+      nav = '<button type="button" class="story-nav story-nav-prev" data-act="highlight-prev" aria-label="Предыдущая история"></button>' +
+        '<button type="button" class="story-nav story-nav-next" data-act="highlight-next" aria-label="Следующая история"></button>';
+    }
+    return '<div class="card hl-viewer-card">' +
+      '<div class="hl-viewer-top">' +
+        '<span class="hl-viewer-title">' + esc(h.title) + '</span>' +
+        '<span class="hl-viewer-count">' + (idx + 1) + ' / ' + items.length + '</span>' +
+      '</div>' +
+      '<div class="hl-viewer">' +
+        '<div class="story-progress hl-progress">' + bars + '</div>' +
+        '<div class="hl-stage">' + media + caption + nav + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderHighlights(root) {
+    var ownerId = state.highlightOwnerId || me.id;
+    var entry = highlightsFor(ownerId);
+    var isOwner = ownerId === me.id;
+    if (!entry.loaded && !entry.busy) {
+      loadHighlights(ownerId).then(function () {
+        if (state.view === 'highlights' && state.highlightOwnerId === ownerId) render();
+      });
+    }
+    var list = entry.list || [];
+    var selected = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === state.highlightSelected) { selected = list[i]; break; }
+    }
+    if (!selected && list.length) {
+      selected = list[0];
+      state.highlightSelected = selected.id;
+      state.highlightIndex = 0;
+    }
+    if (!selected) state.highlightSelected = null;
+    var ownerInfo = ownerId === me.id ? me : (state.user && state.user.id === ownerId ? state.user : null);
+    var html = '<div class="view-head">' +
+      '<button type="button" class="icon-btn plain" data-act="highlights-back" aria-label="Назад">' + ICON.back + '</button>' +
+      '<h1>Актуальное</h1>' +
+      (ownerInfo && ownerInfo.nick ? '<span class="hl-owner">@' + esc(ownerInfo.nick) + '</span>' : '') +
+    '</div>';
+    if ((entry.loaded || list.length) && (list.length || isOwner)) {
+      html += '<div class="card hl-covers-card">' + highlightsRailHtml(ownerId, list, isOwner, selected ? selected.id : null) + '</div>';
+    } else if (!entry.loaded) {
+      html += '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
+    }
+    if (entry.loaded && !list.length) {
+      html += '<div class="card hl-empty">' +
+        '<p class="hint" style="padding:0">' + (isOwner
+          ? 'Сохраните первую историю в актуальное: откройте свою историю и нажмите «В актуальное» или создайте новое кнопкой «+».'
+          : 'Пока нет актуального.') + '</p>' +
+        (isOwner ? '<div class="card-actions"><button type="button" class="btn gold small" data-act="new-highlight">Создать актуальное</button></div>' : '') +
+      '</div>';
+    } else if (selected) {
+      html += highlightViewerHtml(selected);
+    }
+    root.innerHTML = html;
+    if (selected) scheduleHighlightTimer(selected);
+  }
+
+  function openNewHighlightEditor() {
+    if (!me) return;
+    resetHighlightSheets();
+    state.highlightEditor = { title: '', cover: null, image: null, text: '', busy: false };
+    renderHighlightEditorSheet();
+  }
+
+  function renderHighlightEditorSheet() {
+    var ed = state.highlightEditor;
+    if (!ed) return;
+    var coverUI = ed.cover
+      ? '<div class="hl-cover-preview"><img src="' + esc(ed.cover.url) + '" alt="Обложка"><button type="button" class="icon-btn plain compose-remove" data-act="remove-highlight-cover" aria-label="Убрать обложку">✕</button></div>'
+      : '';
+    var imageUI = ed.image
+      ? '<div class="hl-edit-image"><img src="' + esc(ed.image.url) + '" alt="Фото"><button type="button" class="icon-btn plain compose-remove" data-act="remove-highlight-image" aria-label="Убрать фото">✕</button></div>'
+      : '<button type="button" class="story-create-photo" data-act="pick-highlight-image"><span class="story-create-photo-icon">' + ICON.image + '</span><span>Выбрать фото истории</span></button>';
+    var html = '<div class="hl-editor">' +
+      '<label class="social-label">Название<input class="social-input" id="highlightTitle" type="text" maxlength="' + HIGHLIGHT_TITLE_MAX + '" placeholder="Например, Умра" autocomplete="off" value="' + esc(ed.title) + '"></label>' +
+      '<div class="hl-field">' +
+        '<span class="social-label">Обложка</span>' +
+        '<div class="hl-cover-pick">' + coverUI +
+          '<button type="button" class="btn small" data-act="pick-highlight-cover">' + (ed.cover ? 'Другая обложка' : 'Выбрать обложку') + '</button>' +
+        '</div>' +
+        (ed.cover ? '' : '<p class="hint" style="padding:0">Если не выбрать, обложкой станет фото истории или первая буква названия.</p>') +
+      '</div>' +
+      '<div class="hl-field">' +
+        '<span class="social-label">История</span>' +
+        imageUI +
+        '<textarea class="social-textarea story-create-text" id="highlightStoryText" maxlength="' + STORY_MAX_TEXT + '" placeholder="Текст истории…">' + esc(ed.text) + '</textarea>' +
+      '</div>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="save-highlight"' + (ed.busy ? ' disabled' : '') + '>' + (ed.busy ? 'Сохраняем…' : 'Сохранить') + '</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('Новое актуальное', html);
+  }
+
+  function saveNewHighlight() {
+    var ed = state.highlightEditor;
+    if (!me || !ed || ed.busy) return;
+    var title = String(ed.title || '').trim().slice(0, HIGHLIGHT_TITLE_MAX);
+    if (!title) { toast('Введите название'); return; }
+    var text = String(ed.text || '').trim().slice(0, STORY_MAX_TEXT);
+    if (!text && !(ed.image && ed.image.blob)) {
+      toast('Добавьте фото или текст истории');
+      return;
+    }
+    ed.busy = true;
+    renderHighlightEditorSheet();
+    var imageUrl = '';
+    var coverUrl = '';
+    var chain = Promise.resolve();
+    if (ed.image && ed.image.blob) {
+      chain = chain.then(function () {
+        return uploadImage(ed.image.blob, 'highlights').then(function (url) { imageUrl = url; });
+      });
+    }
+    if (ed.cover && ed.cover.blob) {
+      chain = chain.then(function () {
+        return uploadImage(ed.cover.blob, 'highlights').then(function (url) { coverUrl = url; });
+      });
+    }
+    chain.then(function () {
+      var cover = coverUrl || imageUrl || '';
+      var rowText = serializeHighlight(title, cover, [{ img: imageUrl, txt: text, sid: '' }]);
+      return sb.from('social_posts').insert({
+        author_id: me.id,
+        text: rowText,
+        image_url: cover || null
+      }).select('id, author_id, text, created_at').single();
+    }).then(function (res) {
+      if (!state.highlightEditor) return;
+      if (!res || res.error || !res.data) {
+        ed.busy = false;
+        renderHighlightEditorSheet();
+        toast('Не удалось сохранить');
+        return;
+      }
+      var h = parseHighlightRow(res.data);
+      closeSheet();
+      if (h) cacheHighlightAdd(me.id, h);
+      toast('Сохранено в актуальное');
+      state.highlightOwnerId = me.id;
+      state.highlightSelected = h ? h.id : null;
+      state.highlightIndex = 0;
+      state.view = 'highlights';
+      render();
+    }).catch(function () {
+      if (state.highlightEditor) {
+        ed.busy = false;
+        renderHighlightEditorSheet();
+      }
+      toast('Не удалось сохранить');
+    });
+  }
+
+  function openStoryToHighlight(storyId) {
+    if (!me || !storyId) return;
+    var g = storyGroupFor(me.id);
+    var found = null;
+    if (g && g.items) {
+      for (var i = 0; i < g.items.length; i++) {
+        if (g.items[i].id === storyId) { found = g.items[i]; break; }
+      }
+    }
+    if (!found) { toast('История не найдена'); return; }
+    hideStoryViewer();
+    resetHighlightSheets();
+    state.highlightPickStory = {
+      sid: found.id,
+      imgUrl: found.imageUrl || '',
+      txt: found.caption || '',
+      cover: null,
+      title: '',
+      busy: false
+    };
+    openSheet('В актуальное', '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>');
+    loadHighlights(me.id, true).then(function () {
+      if (state.highlightPickStory) renderStoryToHighlightSheet();
+    });
+  }
+
+  function renderStoryToHighlightSheet() {
+    var ps = state.highlightPickStory;
+    if (!ps) return;
+    var entry = highlightsFor(me.id);
+    var existing = entry.list || [];
+    var html = '<div class="hl-pick">';
+    if (existing.length) {
+      html += '<p class="eyebrow" style="margin:0">Добавить в актуальное</p><div class="hl-pick-list">';
+      for (var i = 0; i < existing.length; i++) {
+        var h = existing[i];
+        html += '<button type="button" class="group-pick-row hl-pick-row" data-act="add-story-to-highlight" data-id="' + esc(h.id) + '">' +
+          '<span class="hl-ring hl-ring-sm"><span class="hl-cover">' + highlightCoverHtml(h) + '</span></span>' +
+          '<span class="group-pick-text">' +
+            '<span class="person-name">' + esc(h.title) + '</span>' +
+            '<span class="person-sub">' + h.items.length + ' ' + highlightItemsWord(h.items.length) + '</span>' +
+          '</span>' +
+          '<span class="group-pick-check">›</span>' +
+        '</button>';
+      }
+      html += '</div>';
+    }
+    html += '<p class="eyebrow" style="margin:8px 0 0">Новое актуальное</p>' +
+      '<label class="social-label">Название<input class="social-input" id="highlightPickTitle" type="text" maxlength="' + HIGHLIGHT_TITLE_MAX + '" placeholder="Например, Умра" autocomplete="off" value="' + esc(ps.title) + '"></label>' +
+      '<div class="hl-cover-pick">' +
+        (ps.cover
+          ? '<div class="hl-cover-preview"><img src="' + esc(ps.cover.url) + '" alt="Обложка"><button type="button" class="icon-btn plain compose-remove" data-act="remove-highlight-pick-cover" aria-label="Убрать обложку">✕</button></div>'
+          : (ps.imgUrl ? '<div class="hl-cover-preview"><img src="' + esc(ps.imgUrl) + '" alt="Обложка"></div>' : '')) +
+        '<button type="button" class="btn small" data-act="pick-highlight-pick-cover">' + (ps.cover ? 'Другая обложка' : 'Выбрать обложку') + '</button>' +
+      '</div>' +
+      '<p class="hint" style="padding:0">' + (ps.cover
+        ? 'Обложка выбрана.'
+        : (ps.imgUrl ? 'Обложкой станет фото истории — можно выбрать другое.' : 'Обложкой станет первая буква названия — можно выбрать фото.')) + '</p>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="save-story-highlight"' + (ps.busy ? ' disabled' : '') + '>' + (ps.busy ? 'Сохраняем…' : 'Создать') + '</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('В актуальное', html);
+  }
+
+  function addStoryToHighlight(highlightId) {
+    var ps = state.highlightPickStory;
+    if (!me || !ps || !highlightId || ps.busy) return;
+    var entry = highlightsFor(me.id);
+    var target = null;
+    for (var i = 0; i < entry.list.length; i++) {
+      if (entry.list[i].id === highlightId) { target = entry.list[i]; break; }
+    }
+    if (!target) return;
+    if (target.items.length >= MAX_HIGHLIGHT_ITEMS) {
+      toast('В актуальном может быть не больше ' + MAX_HIGHLIGHT_ITEMS + ' историй');
+      return;
+    }
+    if (ps.sid) {
+      for (var j = 0; j < target.items.length; j++) {
+        if (target.items[j].sid && target.items[j].sid === ps.sid) {
+          toast('Эта история уже в актуальном');
+          return;
+        }
+      }
+    }
+    ps.busy = true;
+    renderStoryToHighlightSheet();
+    var items = target.items.concat([{ img: ps.imgUrl, txt: ps.txt, sid: ps.sid || '' }]).slice(0, MAX_HIGHLIGHT_ITEMS);
+    var rowText = serializeHighlight(target.title, target.cover, items);
+    sb.from('social_posts').update({ text: rowText }).eq('id', target.id).select('id, author_id, text, created_at').single().then(function (res) {
+      if (!state.highlightPickStory) return;
+      if (!res || res.error || !res.data) {
+        ps.busy = false;
+        renderStoryToHighlightSheet();
+        toast('Не удалось сохранить');
+        return;
+      }
+      var updated = parseHighlightRow(res.data) || target;
+      cacheHighlightReplace(me.id, updated);
+      closeSheet();
+      toast('Добавлено в «' + (updated.title || target.title) + '»');
+      if (state.view === 'profile' || state.view === 'user' || state.view === 'highlights') render();
+    }).catch(function () {
+      if (state.highlightPickStory) {
+        ps.busy = false;
+        renderStoryToHighlightSheet();
+      }
+      toast('Нет связи с сервером');
+    });
+  }
+
+  function saveStoryAsNewHighlight() {
+    var ps = state.highlightPickStory;
+    if (!me || !ps || ps.busy) return;
+    var title = String(ps.title || '').trim().slice(0, HIGHLIGHT_TITLE_MAX);
+    if (!title) { toast('Введите название'); return; }
+    ps.busy = true;
+    renderStoryToHighlightSheet();
+    var coverUrl = '';
+    var chain = Promise.resolve();
+    if (ps.cover && ps.cover.blob) {
+      chain = chain.then(function () {
+        return uploadImage(ps.cover.blob, 'highlights').then(function (url) { coverUrl = url; });
+      });
+    }
+    chain.then(function () {
+      var cover = coverUrl || ps.imgUrl || '';
+      var rowText = serializeHighlight(title, cover, [{ img: ps.imgUrl, txt: ps.txt, sid: ps.sid || '' }]);
+      return sb.from('social_posts').insert({
+        author_id: me.id,
+        text: rowText,
+        image_url: cover || null
+      }).select('id, author_id, text, created_at').single();
+    }).then(function (res) {
+      if (!state.highlightPickStory) return;
+      if (!res || res.error || !res.data) {
+        ps.busy = false;
+        renderStoryToHighlightSheet();
+        toast('Не удалось сохранить');
+        return;
+      }
+      var h = parseHighlightRow(res.data);
+      closeSheet();
+      if (h) cacheHighlightAdd(me.id, h);
+      toast('Сохранено в актуальное');
+      if (state.view === 'profile' || state.view === 'user' || state.view === 'highlights') render();
+    }).catch(function () {
+      if (state.highlightPickStory) {
+        ps.busy = false;
+        renderStoryToHighlightSheet();
+      }
+      toast('Нет связи с сервером');
     });
   }
 
@@ -2471,6 +3062,16 @@
     } else {
       postsHtml = '<div class="social-empty"><p class="hint">' + (state.profilePostsBusy ? 'Загружаем записи…' : 'У вас пока нет записей') + '</p></div>';
     }
+    var hlEntry = highlightsFor(me.id);
+    var hlCard = '<div class="card highlights-card">' +
+      '<button type="button" class="hl-card-head" data-act="open-highlights" data-owner="' + esc(me.id) + '">' +
+        '<span class="eyebrow" style="margin:0">Актуальное</span>' +
+        '<span class="hl-card-arrow">›</span>' +
+      '</button>' +
+      highlightsRailHtml(me.id, hlEntry.list, true, null) +
+      (!hlEntry.loaded ? '<div class="social-center" style="padding:10px 0"><div class="progress-spinner"></div></div>' : '') +
+      (hlEntry.loaded && !hlEntry.list.length ? '<p class="hint" style="padding:0">Сохраните свою историю в актуальное или нажмите «+», чтобы создать первое актуальное.</p>' : '') +
+    '</div>';
     root.innerHTML =
       '<div class="profile-topline">' +
         '<span class="profile-username">@' + esc(me.nick) + '</span>' +
@@ -2499,12 +3100,18 @@
           '<button type="button" class="btn small" data-act="edit-profile">Редактировать профиль</button>' +
         '</div>' +
       '</div>' +
+      hlCard +
       '<div class="card">' +
         '<p class="eyebrow">Мои записи</p>' +
         '<div class="social-list">' + postsHtml + '</div>' +
       '</div>';
     bindCarousels(root);
     if (!state.profilePostsLoaded && !state.profilePostsBusy) loadProfilePosts();
+    if (!hlEntry.loaded && !hlEntry.busy) {
+      loadHighlights(me.id).then(function () {
+        if (state.view === 'profile') render();
+      });
+    }
   }
 
   function renderSettingsScreen(root) {
@@ -2681,6 +3288,17 @@
     } else {
       postsHtml = '<div class="social-empty"><p class="hint">' + esc(canView ? 'Записей пока нет' : visibilityHintFor(u)) + '</p></div>';
     }
+    var userHl = canView ? highlightsFor(u.id) : null;
+    var hlCard = '';
+    if (userHl && userHl.loaded && userHl.list.length) {
+      hlCard = '<div class="card highlights-card">' +
+        '<button type="button" class="hl-card-head" data-act="open-highlights" data-owner="' + esc(u.id) + '">' +
+          '<span class="eyebrow" style="margin:0">Актуальное</span>' +
+          '<span class="hl-card-arrow">›</span>' +
+        '</button>' +
+        highlightsRailHtml(u.id, userHl.list, false, null) +
+      '</div>';
+    }
     root.innerHTML =
       '<button type="button" class="back-btn" data-act="back-user">' + ICON.back + '<span>Назад</span></button>' +
       '<div class="card profile-card">' +
@@ -2710,11 +3328,17 @@
           ? '<p class="hint">Пользователь заблокирован — его записи и сообщения скрыты.</p>'
           : (!allowed ? '<p class="hint">' + esc(dmHint(u)) + '</p>' : '')) +
       '</div>' +
+      hlCard +
       '<div class="social-list">' + postsHtml + '</div>';
     bindCarousels(root);
     if (state.user && !state.userPostsLoaded && !state.userPostsBusy) {
       if (!canView) state.userPostsLoaded = true;
       else loadUserPosts();
+    }
+    if (canView && userHl && !userHl.loaded && !userHl.busy) {
+      loadHighlights(u.id).then(function () {
+        if (state.view === 'user' && state.userId === u.id) render();
+      });
     }
   }
 
@@ -3102,6 +3726,7 @@
     var q = sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(PAGE_LIMIT);
@@ -3430,6 +4055,7 @@
     sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', me.id)
       .order('created_at', { ascending: false })
@@ -3455,6 +4081,7 @@
     sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', uid)
       .order('created_at', { ascending: false })
@@ -3657,6 +4284,7 @@
       var qPosts = sb.from('social_posts')
         .select(POST_FIELDS)
         .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
         .neq('author_id', uid)
         .order('created_at', { ascending: false })
@@ -5084,6 +5712,29 @@
       }).catch(function () {
         toast('Не удалось прочитать фото');
       });
+    } else if (target === 'highlight-cover') {
+      var coverCtx = state.highlightEditor || state.highlightPickStory;
+      if (!coverCtx) return;
+      compressImage(file, 1200, 0.85).then(function (blob) {
+        if (state.highlightEditor !== coverCtx && state.highlightPickStory !== coverCtx) return;
+        revokeHighlightPic(coverCtx.cover);
+        coverCtx.cover = { blob: blob, url: URL.createObjectURL(blob) };
+        if (state.highlightEditor) renderHighlightEditorSheet();
+        else if (state.highlightPickStory) renderStoryToHighlightSheet();
+      }).catch(function () {
+        toast('Не удалось прочитать фото');
+      });
+    } else if (target === 'highlight-story') {
+      if (!state.highlightEditor) return;
+      var imageCtx = state.highlightEditor;
+      compressImage(file, 1600, 0.85).then(function (blob) {
+        if (state.highlightEditor !== imageCtx) return;
+        revokeHighlightPic(imageCtx.image);
+        imageCtx.image = { blob: blob, url: URL.createObjectURL(blob) };
+        renderHighlightEditorSheet();
+      }).catch(function () {
+        toast('Не удалось прочитать фото');
+      });
     }
   }
 
@@ -5569,6 +6220,7 @@
     if (sheet) sheet.hidden = true;
     if (state.storyCreate) resetStoryCreate();
     if (state.groupCreate) state.groupCreate = null;
+    resetHighlightSheets();
     forwardSeq++;
     forwardPostId = null;
     forwardPeople = {};
@@ -6169,6 +6821,7 @@
     sb.from('social_posts')
       .select('id, text, image_url, repost_of, created_at, author_id, social_profiles!social_posts_author_id_fkey(nick, name)')
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(50)
@@ -7387,6 +8040,7 @@
         .select('text')
         .ilike('text', q ? '%#' + q + '%' : '%#%')
         .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(q ? 60 : 100);
@@ -7593,6 +8247,7 @@
     if (sheet && !sheet.hidden) { closeSheet(); return true; }
     if (!session || !me || !state.ready) return false;
     if (state.view === 'feed') return false;
+    if (state.view === 'highlights') { backFromHighlights(); return true; }
     return goToFeed();
   }
 
@@ -7891,6 +8546,7 @@
       .select('id, created_at, social_likes(user_id, created_at), social_comments(id, author_id, text, created_at)')
       .eq('author_id', uid)
       .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .order('created_at', { ascending: false })
       .limit(30);
@@ -7911,6 +8567,7 @@
         .select('id, author_id, text, created_at')
         .ilike('text', mentionPattern)
         .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(50)
@@ -8406,6 +9063,7 @@
         .select('id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url, is_private), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url, is_private)')
         .ilike('text', tag ? '%#' + tag + '%' : '%' + q + '%')
         .not('text', 'like', STORY_PREFIX + '%')
+      .not('text', 'like', HIGHLIGHT_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
         .limit(tag ? 100 : 30)
@@ -8537,6 +9195,61 @@
       return;
     }
     if (act === 'publish-story') { publishStory(); return; }
+    if (act === 'story-to-highlight') { openStoryToHighlight(id); return; }
+    if (act === 'open-highlights') {
+      openHighlight(el.getAttribute('data-owner') || me.id, null);
+      return;
+    }
+    if (act === 'open-highlight') {
+      openHighlight(el.getAttribute('data-owner') || me.id, id);
+      return;
+    }
+    if (act === 'highlights-back') { backFromHighlights(); return; }
+    if (act === 'new-highlight') { openNewHighlightEditor(); return; }
+    if (act === 'save-highlight') { saveNewHighlight(); return; }
+    if (act === 'pick-highlight-cover') {
+      state.pickTarget = 'highlight-cover';
+      triggerFilePicker('image/*');
+      return;
+    }
+    if (act === 'pick-highlight-pick-cover') {
+      state.pickTarget = 'highlight-cover';
+      triggerFilePicker('image/*');
+      return;
+    }
+    if (act === 'pick-highlight-image') {
+      state.pickTarget = 'highlight-story';
+      triggerFilePicker('image/*');
+      return;
+    }
+    if (act === 'remove-highlight-cover') {
+      if (state.highlightEditor) {
+        revokeHighlightPic(state.highlightEditor.cover);
+        state.highlightEditor.cover = null;
+        renderHighlightEditorSheet();
+      }
+      return;
+    }
+    if (act === 'remove-highlight-pick-cover') {
+      if (state.highlightPickStory) {
+        revokeHighlightPic(state.highlightPickStory.cover);
+        state.highlightPickStory.cover = null;
+        renderStoryToHighlightSheet();
+      }
+      return;
+    }
+    if (act === 'remove-highlight-image') {
+      if (state.highlightEditor) {
+        revokeHighlightPic(state.highlightEditor.image);
+        state.highlightEditor.image = null;
+        renderHighlightEditorSheet();
+      }
+      return;
+    }
+    if (act === 'add-story-to-highlight') { addStoryToHighlight(id); return; }
+    if (act === 'save-story-highlight') { saveStoryAsNewHighlight(); return; }
+    if (act === 'highlight-prev') { stepHighlight(-1); return; }
+    if (act === 'highlight-next') { stepHighlight(1); return; }
     if (act === 'toggle-story-close') {
       if (!state.storyCreate) return;
       state.storyCreate.closeOnly = !state.storyCreate.closeOnly;
@@ -8859,6 +9572,18 @@
     }
     if (t.id === 'storyText') {
       state.storyText = t.value;
+      return;
+    }
+    if (t.id === 'highlightTitle') {
+      if (state.highlightEditor) state.highlightEditor.title = t.value;
+      return;
+    }
+    if (t.id === 'highlightStoryText') {
+      if (state.highlightEditor) state.highlightEditor.text = t.value;
+      return;
+    }
+    if (t.id === 'highlightPickTitle') {
+      if (state.highlightPickStory) state.highlightPickStory.title = t.value;
       return;
     }
     if (t.id === 'groupNameInput') {
