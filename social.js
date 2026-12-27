@@ -6964,6 +6964,18 @@
     return { start: pos - query.length - 1, end: pos, query: query };
   }
 
+  function hashtagContextAt(input) {
+    if (!input) return null;
+    var value = String(input.value || '');
+    var pos = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+    var before = value.slice(0, pos);
+    var m = /(^|[^A-Za-z0-9_\u0400-\u04FF#])#([A-Za-z0-9_\u0400-\u04FF]*)$/.exec(before);
+    if (!m) return null;
+    var query = m[2];
+    if (query.length > 30) return null;
+    return { start: pos - query.length - 1, end: pos, query: query };
+  }
+
   function textMentionsNick(text, nick) {
     if (!nick) return false;
     var s = String(text || '');
@@ -6976,18 +6988,54 @@
     return false;
   }
 
+  function extractHashtags(text) {
+    var s = String(text || '');
+    var re = /(^|[^A-Za-z0-9_\u0400-\u04FF#])#([A-Za-z0-9_\u0400-\u04FF]{1,50})/g;
+    var tags = [];
+    var seen = {};
+    var m;
+    while ((m = re.exec(s))) {
+      var tag = m[2];
+      var key = tag.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        tags.push(tag);
+      }
+    }
+    return tags;
+  }
+
+  function normalizeHashtag(tag) {
+    var s = String(tag || '').trim().replace(/^#+/, '');
+    return /^[A-Za-z0-9_\u0400-\u04FF]{1,50}$/.test(s) ? s : '';
+  }
+
+  function hashtagQuery(q) {
+    var s = String(q || '').trim();
+    if (s.charAt(0) !== '#') return '';
+    return normalizeHashtag(s);
+  }
+
   function linkifyMentions(text) {
     var s = String(text || '');
-    var re = /(^|[^A-Za-z0-9_.])@([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)/g;
+    var re = /(^|[^A-Za-z0-9_.])@([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)|(^|[^A-Za-z0-9_\u0400-\u04FF#])#([A-Za-z0-9_\u0400-\u04FF]{1,50})/g;
     var out = '';
     var last = 0;
     var m;
     while ((m = re.exec(s))) {
-      var start = m.index + m[1].length;
-      var nick = m[2];
-      out += esc(s.slice(last, start));
-      out += '<button type="button" class="mention-link" data-act="open-mention" data-nick="' + esc(nick) + '">@' + esc(nick) + '</button>';
-      last = re.lastIndex;
+      if (m[2]) {
+        var start = m.index + m[1].length;
+        var nick = m[2];
+        out += esc(s.slice(last, start));
+        out += '<button type="button" class="mention-link" data-act="open-mention" data-nick="' + esc(nick) + '">@' + esc(nick) + '</button>';
+        last = re.lastIndex;
+      } else {
+        var hstart = m.index + m[3].length;
+        var tag = m[4];
+        out += esc(s.slice(last, hstart));
+        out += '<button type="button" class="mention-link hashtag-link" data-act="open-hashtag" data-tag="' + esc(tag) + '">#' + esc(tag) + '</button>';
+        last = re.lastIndex;
+      }
     }
     out += esc(s.slice(last));
     return out;
@@ -7091,6 +7139,103 @@
     if (maxLen && next.length > maxLen) next = next.slice(0, maxLen);
     input.value = next;
     if (uid) mentionCache[nick.toLowerCase()] = uid;
+    if (input.id === 'composeText') state.composeText = next;
+    var pos = Math.min(next.length, start + insert.length);
+    try {
+      input.focus();
+      input.setSelectionRange(pos, pos);
+    } catch (e) {}
+    closeMentionSuggest();
+  }
+
+  function showHashtagSuggest(input, tags) {
+    var box = ensureMentionBox();
+    var list = (tags || []).slice(0, 8);
+    if (!list.length) {
+      box.innerHTML = '<div class="mention-empty">Хештегов не найдено</div>';
+    } else {
+      var html = '';
+      for (var i = 0; i < list.length; i++) {
+        html += '<button type="button" class="mention-row" data-act="pick-hashtag" data-target="' + esc(input.id) + '" data-tag="' + esc(list[i]) + '">' +
+          '<span class="mention-row-text">' +
+            '<span class="mention-row-name">#' + esc(list[i]) + '</span>' +
+            '<span class="mention-row-nick">Найти записи с хештегом</span>' +
+          '</span>' +
+        '</button>';
+      }
+      box.innerHTML = html;
+    }
+    box.hidden = false;
+    positionMentionBox(box, input);
+  }
+
+  function maybeShowHashtags(input) {
+    if (!input || input.id !== 'composeText') return false;
+    var ctx = hashtagContextAt(input);
+    if (!ctx) return false;
+    mentionInputId = input.id;
+    mentionStart = ctx.start;
+    mentionEnd = ctx.end;
+    var query = ctx.query;
+    if (mentionTimer) clearTimeout(mentionTimer);
+    mentionTimer = setTimeout(function () {
+      mentionTimer = null;
+      var seq = ++mentionSeq;
+      var q = query;
+      var req = sb.from('social_posts')
+        .select('text')
+        .ilike('text', q ? '%#' + q + '%' : '%#%')
+        .not('text', 'like', STORY_PREFIX + '%')
+        .not('text', 'like', GROUP_PREFIX + '%')
+        .order('created_at', { ascending: false })
+        .limit(q ? 60 : 100);
+      req.then(function (res) {
+        if (seq !== mentionSeq) return;
+        if (!mentionInputId || mentionInputId !== input.id) return;
+        if (document.activeElement !== input) return;
+        var rows = res && !res.error ? (res.data || []) : [];
+        var want = String(q || '').toLowerCase();
+        var counts = {};
+        var order = [];
+        rows.forEach(function (row) {
+          var visible = parsePostText(row.text).text;
+          extractHashtags(visible).forEach(function (tag) {
+            var key = tag.toLowerCase();
+            if (want && key.indexOf(want) !== 0) return;
+            if (!counts[key]) {
+              counts[key] = { tag: tag, n: 0 };
+              order.push(key);
+            }
+            counts[key].n++;
+          });
+        });
+        order.sort(function (a, b) {
+          if (counts[b].n !== counts[a].n) return counts[b].n - counts[a].n;
+          return a.localeCompare(b);
+        });
+        showHashtagSuggest(input, order.slice(0, 8).map(function (k) { return counts[k].tag; }));
+      }).catch(function () {
+        if (seq === mentionSeq && mentionInputId === input.id) showHashtagSuggest(input, []);
+      });
+    }, 220);
+    return true;
+  }
+
+  function pickHashtag(el) {
+    var targetId = el.getAttribute('data-target') || mentionInputId;
+    var tag = el.getAttribute('data-tag') || '';
+    var input = targetId ? $(targetId) : null;
+    if (!input || !tag) { closeMentionSuggest(); return; }
+    var value = String(input.value || '');
+    var start = typeof mentionStart === 'number' ? mentionStart : value.lastIndexOf('#');
+    var end = typeof mentionEnd === 'number' ? mentionEnd : value.length;
+    if (start < 0) start = 0;
+    if (end < start) end = start;
+    var insert = '#' + tag + ' ';
+    var next = value.slice(0, start) + insert + value.slice(end);
+    var maxLen = typeof input.maxLength === 'number' && input.maxLength > 0 ? input.maxLength : 0;
+    if (maxLen && next.length > maxLen) next = next.slice(0, maxLen);
+    input.value = next;
     if (input.id === 'composeText') state.composeText = next;
     var pos = Math.min(next.length, start + insert.length);
     try {
@@ -8030,7 +8175,7 @@
         '<button type="button" class="icon-btn plain" data-act="search-back" aria-label="Назад">' + ICON.back + '</button>' +
         '<h1>Поиск</h1>' +
       '</div>' +
-      '<input class="social-input search-field" id="searchInput" type="search" placeholder="Поиск по записям и людям" autocomplete="off" value="' + esc(state.searchQuery) + '">' +
+      '<input class="social-input search-field" id="searchInput" type="search" placeholder="Поиск по записям, людям и #хештегам" autocomplete="off" value="' + esc(state.searchQuery) + '">' +
       '<div class="segmented search-tabs">' +
         '<button type="button" data-act="search-tab" data-v="posts" class="' + (state.searchTab === 'posts' ? 'active' : '') + '">Записи</button>' +
         '<button type="button" data-act="search-tab" data-v="people" class="' + (state.searchTab === 'people' ? 'active' : '') + '">Люди</button>' +
@@ -8054,18 +8199,30 @@
     state.searchLoaded = false;
     renderSearchResults();
     if (state.searchTab === 'posts') {
+      var tag = hashtagQuery(q);
       sb.from('social_posts')
         .select('id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url, is_private), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url, is_private)')
-        .ilike('text', '%' + q + '%')
+        .ilike('text', tag ? '%#' + tag + '%' : '%' + q + '%')
         .not('text', 'like', STORY_PREFIX + '%')
         .not('text', 'like', GROUP_PREFIX + '%')
         .order('created_at', { ascending: false })
-        .limit(30)
+        .limit(tag ? 100 : 30)
         .then(function (res) {
           if (seq !== state.searchSeq) return;
           state.searchBusy = false;
           state.searchLoaded = true;
-          state.searchPosts = res && !res.error ? filterVisiblePosts((res.data || []).map(mapPost)) : [];
+          var list = res && !res.error ? filterVisiblePosts((res.data || []).map(mapPost)) : [];
+          if (tag) {
+            var want = tag.toLowerCase();
+            list = list.filter(function (p) {
+              var tags = extractHashtags(p.text || '');
+              for (var ti = 0; ti < tags.length; ti++) {
+                if (tags[ti].toLowerCase() === want) return true;
+              }
+              return false;
+            }).slice(0, 100);
+          }
+          state.searchPosts = list;
           renderSearchResults();
         }).catch(function () {
           if (seq !== state.searchSeq) return;
@@ -8103,6 +8260,28 @@
       state.searchPeople = [];
       renderSearchResults();
     });
+  }
+
+  function openHashtag(tag) {
+    if (!me) return;
+    var clean = normalizeHashtag(tag);
+    if (!clean) return;
+    closeMentionSuggest();
+    if (state.view !== 'search') state.prevView = state.view;
+    state.view = 'search';
+    state.searchQuery = '#' + clean;
+    state.searchTab = 'posts';
+    state.searchPosts = [];
+    state.searchPeople = [];
+    state.searchBusy = false;
+    state.searchLoaded = true;
+    state.searchSeq++;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    render();
+    runSearch();
   }
 
   function openSearch() {
@@ -8427,7 +8606,9 @@
     if (act === 'react-message') { toggleReaction(id, el.getAttribute('data-emoji') || ''); return; }
     if (act === 'reaction-chip') { toggleReaction(id, el.getAttribute('data-emoji') || ''); return; }
     if (act === 'pick-mention') { pickMention(el); return; }
+    if (act === 'pick-hashtag') { pickHashtag(el); return; }
     if (act === 'open-mention') { openMention(el.getAttribute('data-nick') || ''); return; }
+    if (act === 'open-hashtag') { openHashtag(el.getAttribute('data-tag') || ''); return; }
     if (act === 'voice-toggle') { toggleVoiceRecording(); return; }
     if (act === 'play-voice') { toggleVoicePlayback(el); return; }
     if (act === 'visibility') {
@@ -8468,7 +8649,7 @@
     if (t.id === 'authName') { state.authForm.name = t.value; return; }
     if (t.id === 'composeText') {
       state.composeText = t.value;
-      maybeShowMentions(t);
+      if (!maybeShowHashtags(t)) maybeShowMentions(t);
       return;
     }
     if (t.id === 'storyText') {
