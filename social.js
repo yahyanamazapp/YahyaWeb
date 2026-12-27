@@ -16,6 +16,7 @@
   var VOICE_PREFIX = '[[voice]]';
   var FORWARD_PREFIX = '[[forward]]';
   var EDITED_MARK = '[[edited]]';
+  var PIN_COMMENT_PREFIX = '[[pinpost]]';
   var REACTION_PREFIX = '[[reaction]]';
   var REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   var POLL_MARK = '\n[[poll]]';
@@ -23,6 +24,7 @@
   var COMMENT_LIKE_PREFIX = '[[clike]]';
   var COMMENT_REPLY_PREFIX = '[[reply]]';
   var STORY_PREFIX = '[[story]]';
+  var STORY_LIKE_PREFIX = '[[storylike]]';
   var HIGHLIGHT_PREFIX = '[[highlight]]';
   var STORY_TTL_MS = 24 * 60 * 60 * 1000;
   var STORY_DURATION_MS = 5000;
@@ -64,7 +66,8 @@
     bookmarkFilled: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2 15 22l-4-9-9-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    bellOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    bellOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 5 4 3v2H6v-2l4-3-1-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
   };
 
   var sb = null;
@@ -100,11 +103,13 @@
   var searchTimer = null;
   var pollBusy = false;
   var commentLikeBusy = {};
+  var pinBusy = false;
   var storyTimer = null;
   var storyDeadline = 0;
   var storyRemaining = STORY_DURATION_MS;
   var highlightTimer = null;
   var storyReplyBusy = false;
+  var storyLikeBusy = {};
   var groupLeaveBusy = false;
   var storySwipe = null;
   var storySwipeGuardUntil = 0;
@@ -820,6 +825,7 @@
     state.closePeopleLoaded = false;
     state.chatsPromise = null;
     state.groupsPromise = null;
+    storyLikeBusy = {};
     storyReplyBusy = false;
     state.commentsOpen = {};
     state.commentReply = {};
@@ -1361,7 +1367,7 @@
           if (f && f.following_id && ids.indexOf(f.following_id) === -1) ids.push(f.following_id);
         });
         return sb.from('social_posts')
-          .select('id, author_id, text, image_url, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url), social_likes(user_id)')
+          .select('id, author_id, text, image_url, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url), social_likes(user_id), social_comments(id, author_id, text, created_at)')
           .like('text', STORY_PREFIX + '%')
           .in('author_id', ids)
           .gt('created_at', new Date(Date.now() - STORY_TTL_MS).toISOString())
@@ -1401,6 +1407,12 @@
             order.push(g);
           }
           var viewIds = (row.social_likes || []).map(function (l) { return l && l.user_id; }).filter(function (x) { return !!x; });
+          var likeIds = [];
+          (row.social_comments || []).forEach(function (cm) {
+            if (!cm || !cm.author_id) return;
+            if (String(cm.text || '') !== STORY_LIKE_PREFIX) return;
+            if (likeIds.indexOf(cm.author_id) === -1) likeIds.push(cm.author_id);
+          });
           g.items.push({
             id: row.id,
             imageUrl: row.image_url || '',
@@ -1408,6 +1420,7 @@
             close: parsed.close,
             createdAt: row.created_at,
             viewIds: viewIds,
+            likeIds: likeIds,
             viewedByMe: viewIds.indexOf(uid) !== -1
           });
         });
@@ -1553,6 +1566,22 @@
     });
   }
 
+  function storyViewerMine() {
+    var v = state.storyViewer;
+    if (!v || !me) return false;
+    var g = storyGroupFor(v.groupId);
+    return !!(g && g.author && g.author.id === me.id);
+  }
+
+  function currentStoryItem() {
+    var v = state.storyViewer;
+    if (!v) return null;
+    var g = storyGroupFor(v.groupId);
+    if (!g || !g.items || !g.items.length) return null;
+    var idx = Math.max(0, Math.min(v.index || 0, g.items.length - 1));
+    return g.items[idx] || null;
+  }
+
   function onStorySwipeDown(ev) {
     if (!state.storyViewer) return;
     if (storySwipeCloseTimer) return;
@@ -1568,6 +1597,8 @@
       startY: ev.clientY || 0,
       startAt: Date.now(),
       dragging: false,
+      up: false,
+      upDy: 0,
       dy: 0,
       raf: 0
     };
@@ -1587,17 +1618,34 @@
     var dx = x - sw.startX;
     var dy = y - sw.startY;
     if (!sw.dragging) {
+      var panel0 = storyViewerPanel();
       if (dy > 12 && dy > Math.abs(dx) * 1.15) {
         sw.dragging = true;
-        var panel = storyViewerPanel();
-        if (panel) {
-          panel.style.transition = 'none';
-          panel.style.willChange = 'transform, opacity';
+        sw.up = false;
+        if (panel0) {
+          panel0.style.transition = 'none';
+          panel0.style.willChange = 'transform, opacity';
+        }
+        pauseStoryTimer();
+      } else if (dy < -12 && Math.abs(dy) > Math.abs(dx) * 1.15 && storyViewerMine()) {
+        sw.dragging = true;
+        sw.up = true;
+        if (panel0) {
+          panel0.style.transition = 'none';
+          panel0.style.willChange = 'transform, opacity';
         }
         pauseStoryTimer();
       } else {
         return;
       }
+    }
+    if (sw.up) {
+      sw.upDy = Math.max(0, -dy);
+      var upPanel = storyViewerPanel();
+      if (upPanel) {
+        upPanel.style.transform = 'translate3d(0,' + (-Math.round(Math.min(sw.upDy, 180))) + 'px,0)';
+      }
+      return;
     }
     sw.dy = Math.max(0, dy);
     scheduleStorySwipeFrame(sw);
@@ -1614,6 +1662,26 @@
     if (!state.storyViewer) return;
     var panel = storyViewerPanel();
     if (!sw.dragging) return;
+    if (sw.up) {
+      if (panel) {
+        panel.style.transition = 'transform 240ms cubic-bezier(0.2, 0.9, 0.25, 1)';
+        panel.style.transform = 'translate3d(0,0,0)';
+        if (storySwipeResetTimer) clearTimeout(storySwipeResetTimer);
+        storySwipeResetTimer = setTimeout(function () {
+          storySwipeResetTimer = null;
+          if (state.storyViewer) clearStorySwipeUi(panel);
+        }, 260);
+      }
+      var thresholdUp = Math.min(100, Math.max(56, (window.innerHeight || 700) * 0.1));
+      if (!cancelled && sw.upDy >= thresholdUp) {
+        storySwipeGuardUntil = Date.now() + 400;
+        var curItem = currentStoryItem();
+        if (curItem) openStoryViewers(curItem.id);
+      } else if (state.storyViewer) {
+        resumeStoryTimer();
+      }
+      return;
+    }
     var elapsed = Math.max(1, Date.now() - sw.startAt);
     var velocity = sw.dy / elapsed;
     var threshold = Math.min(110, Math.max(64, (window.innerHeight || 700) * 0.14));
@@ -1697,6 +1765,135 @@
       .then(function () {}).catch(function () {});
   }
 
+  function parseStoryLikeMarker(text) {
+    return String(text || '') === STORY_LIKE_PREFIX;
+  }
+
+  function findStoryItemById(storyId) {
+    if (!storyId) return null;
+    for (var gi = 0; gi < state.stories.length; gi++) {
+      var g = state.stories[gi];
+      if (!g || !g.items) continue;
+      for (var ii = 0; ii < g.items.length; ii++) {
+        if (g.items[ii] && g.items[ii].id === storyId) return g.items[ii];
+      }
+    }
+    return null;
+  }
+
+  function toggleStoryLike(storyId) {
+    if (!me || !storyId) return;
+    var item = findStoryItemById(storyId);
+    if (!item) return;
+    if (storyLikeBusy[storyId]) return;
+    storyLikeBusy[storyId] = true;
+    var prev = (item.likeIds || []).slice();
+    var liked = prev.indexOf(me.id) !== -1;
+    item.likeIds = liked ? prev.filter(function (x) { return x !== me.id; }) : prev.concat([me.id]);
+    if (state.storyViewer) renderStoryViewer();
+    var req;
+    if (liked) {
+      req = sb.from('social_comments').delete().eq('post_id', storyId).eq('author_id', me.id).eq('text', STORY_LIKE_PREFIX);
+    } else {
+      req = sb.from('social_comments').insert({ post_id: storyId, author_id: me.id, text: STORY_LIKE_PREFIX });
+    }
+    req.then(function (res) {
+      storyLikeBusy[storyId] = false;
+      if (res && res.error) {
+        item.likeIds = prev;
+        if (state.storyViewer) renderStoryViewer();
+        toast('Не удалось поставить отметку');
+      }
+    }).catch(function () {
+      storyLikeBusy[storyId] = false;
+      item.likeIds = prev;
+      if (state.storyViewer) renderStoryViewer();
+      toast('Нет связи с сервером');
+    });
+  }
+
+  function storyViewerPersonRow(p, liked) {
+    var name = p ? (p.name || p.nick || 'Пользователь') : 'Пользователь';
+    var nick = p && p.nick ? '@' + p.nick : '';
+    return '<div class="story-viewer-person">' +
+      (p ? avatarHtml(p, 'sm') : '<span class="avatar avatar-sm">?</span>') +
+      '<span class="story-viewer-person-text">' +
+        '<span class="story-viewer-person-name">' + esc(name) + (liked ? ' <span class="story-like-mark">' + ICON.heartFilled + '</span>' : '') + '</span>' +
+        '<span class="story-viewer-person-nick">' + esc(nick) + '</span>' +
+      '</span>' +
+    '</div>';
+  }
+
+  function renderStoryViewersSheet(viewIds, likeIds, profMap) {
+    var html = '<div class="story-viewers-sheet">';
+    html += '<p class="eyebrow" style="margin:0">Просмотрели · ' + viewIds.length + '</p>';
+    if (!viewIds.length) {
+      html += '<p class="hint" style="padding:0">Пока никто не посмотрел.</p>';
+    } else {
+      html += '<div class="story-viewers-list">';
+      for (var i = 0; i < viewIds.length; i++) html += storyViewerPersonRow(profMap[viewIds[i]], false);
+      html += '</div>';
+    }
+    if (likeIds.length) {
+      html += '<p class="eyebrow" style="margin:10px 0 0">Понравилось · ' + likeIds.length + '</p><div class="story-viewers-list">';
+      for (var j = 0; j < likeIds.length; j++) html += storyViewerPersonRow(profMap[likeIds[j]], true);
+      html += '</div>';
+    }
+    html += '</div>';
+    openSheet('Просмотрели', html);
+  }
+
+  function openStoryViewers(storyId) {
+    if (!me || !storyId) return;
+    var g = storyGroupFor(me.id);
+    var own = false;
+    if (g && g.items) {
+      for (var i = 0; i < g.items.length; i++) {
+        if (g.items[i] && g.items[i].id === storyId) { own = true; break; }
+      }
+    }
+    if (!own) return;
+    pauseStoryTimer();
+    var sheet = $('socialSheet');
+    if (sheet) sheet.classList.add('over-story');
+    openSheet('Просмотрели', '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>');
+    Promise.all([
+      sb.from('social_likes').select('user_id, created_at').eq('post_id', storyId).order('created_at', { ascending: false }).limit(200),
+      sb.from('social_comments').select('author_id, text, created_at').eq('post_id', storyId).like('text', STORY_LIKE_PREFIX + '%').order('created_at', { ascending: false }).limit(200)
+    ]).then(function (out) {
+      var viewRows = (out[0] && !out[0].error ? out[0].data : []) || [];
+      var likeRows = (out[1] && !out[1].error ? out[1].data : []) || [];
+      var viewIds = [];
+      var likeIds = [];
+      viewRows.forEach(function (r) {
+        if (!r || !r.user_id || r.user_id === me.id) return;
+        if (viewIds.indexOf(r.user_id) === -1) viewIds.push(r.user_id);
+      });
+      likeRows.forEach(function (r) {
+        if (!r || !r.author_id || r.author_id === me.id) return;
+        if (!parseStoryLikeMarker(r.text)) return;
+        if (likeIds.indexOf(r.author_id) === -1) likeIds.push(r.author_id);
+      });
+      var item = findStoryItemById(storyId);
+      if (item) {
+        item.viewIds = viewIds;
+        item.likeIds = likeIds;
+      }
+      var ids = viewIds.concat(likeIds.filter(function (id) { return viewIds.indexOf(id) === -1; }));
+      if (!ids.length) {
+        renderStoryViewersSheet(viewIds, likeIds, {});
+        return;
+      }
+      return sb.from('social_profiles').select('id, nick, name, gender, avatar_url').in('id', ids).then(function (pres) {
+        var map = {};
+        ((pres && pres.data) || []).forEach(function (p) { if (p && p.id) map[p.id] = p; });
+        renderStoryViewersSheet(viewIds, likeIds, map);
+      });
+    }).catch(function () {
+      openSheet('Просмотрели', '<p class="hint" style="padding:0">Не удалось загрузить список.</p>');
+    });
+  }
+
   function renderStoryViewer() {
     var sv = $('storyViewer');
     var v = state.storyViewer;
@@ -1732,12 +1929,21 @@
     if (mine) {
       var views = (item.viewIds || []).length;
       footer = '<div class="story-own-foot">' +
-        '<div class="story-views">' + (views ? (views + ' ' + viewsWord(views)) : 'Пока нет просмотров') + '</div>' +
+        '<button type="button" class="story-views story-views-btn" data-act="story-viewers" data-id="' + esc(item.id) + '">' +
+          '<span>' + (views ? (views + ' ' + viewsWord(views)) : 'Пока нет просмотров') + '</span>' +
+          (views ? '<span class="story-views-chevron">⌃</span>' : '') +
+        '</button>' +
         '<button type="button" class="btn small story-hl-btn" data-act="story-to-highlight" data-id="' + esc(item.id) + '">В актуальное</button>' +
       '</div>';
     } else {
+      var storyLikes = item.likeIds || [];
+      var storyLiked = storyLikes.indexOf(me.id) !== -1;
       footer = '<div class="story-reply">' +
         '<input class="social-input story-reply-input" id="storyReplyInput" type="text" maxlength="1000" placeholder="Ответить…" autocomplete="off">' +
+        '<button type="button" class="btn story-like-btn' + (storyLiked ? ' liked' : '') + '" data-act="like-story" data-id="' + esc(item.id) + '" aria-label="' + (storyLiked ? 'Убрать отметку' : 'Нравится') + '">' +
+          (storyLiked ? ICON.heartFilled : ICON.heart) +
+          (storyLikes.length ? '<span class="story-like-count">' + storyLikes.length + '</span>' : '') +
+        '</button>' +
         '<button type="button" class="btn gold story-reply-send" data-act="send-story-reply" aria-label="Отправить ответ">' + ICON.send + '</button>' +
       '</div>';
     }
@@ -2857,6 +3063,7 @@
     var repostTarget = isRepost ? post.repostOf : post.id;
     var bookmarked = isBookmarked(post.id);
     return '<article class="card post-card" data-post="' + esc(post.id) + '">' +
+      (post.pinned ? '<p class="pinned-label">' + ICON.pin + '<span>Закреплено</span></p>' : '') +
       '<div class="post-head">' +
         '<button type="button" class="post-author" data-act="open-user" data-id="' + esc(post.author.id) + '">' +
           avatarHtml(post.author, 'sm') +
@@ -3576,12 +3783,14 @@
     var pollVotes = [];
     var pollMyVote = -1;
     var commentCount = 0;
+    var pinned = false;
     if (parsedPost.poll) {
       pollVotes = parsedPost.poll.options.map(function () { return 0; });
     }
     var voteByUser = {};
     (comments || []).forEach(function (c) {
       if (!c) return;
+      if (String(c.text || '') === PIN_COMMENT_PREFIX) { pinned = true; return; }
       if (parseCommentLikeMarker(c.text)) return;
       var voteIdx = parsePollVote(c.text);
       if (voteIdx === null) { commentCount++; return; }
@@ -3605,6 +3814,7 @@
       authorId: row.author_id,
       text: parsedPost.text,
       edited: parsedPost.edited,
+      pinned: pinned,
       poll: parsedPost.poll,
       pollSuffix: parsedPost.pollSuffix,
       pollVotes: pollVotes,
@@ -3719,6 +3929,143 @@
 
   var POST_FIELDS = 'id, author_id, text, image_url, repost_of, repost_author_id, created_at, social_profiles!social_posts_author_id_fkey(nick, name, gender, avatar_url, is_private), repost_author:social_profiles!social_posts_repost_author_id_fkey(nick, name, gender, avatar_url, is_private), social_likes(user_id), social_comments(id, author_id, text, created_at)';
 
+  function sortPinnedPosts(list) {
+    if (!Array.isArray(list) || list.length < 2) return list;
+    var pinned = [];
+    var normal = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].pinned) pinned.push(list[i]);
+      else normal.push(list[i]);
+    }
+    if (!pinned.length) return list;
+    list.length = 0;
+    for (var a = 0; a < pinned.length; a++) list.push(pinned[a]);
+    for (var b = 0; b < normal.length; b++) list.push(normal[b]);
+    return list;
+  }
+
+  function mergePinnedFirst(baseList, pinnedList) {
+    var out = [];
+    var seen = {};
+    var push = function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = true;
+      out.push(p);
+    };
+    (pinnedList || []).forEach(push);
+    (baseList || []).forEach(push);
+    return sortPinnedPosts(out);
+  }
+
+  function fetchPinnedPostsForAuthor(authorId) {
+    return sb.from('social_posts').select('id').eq('author_id', authorId).limit(1000).then(function (pres) {
+      if (!pres || pres.error) return { data: [] };
+      var ids = (pres.data || []).map(function (p) { return p && p.id; }).filter(Boolean);
+      if (!ids.length) return { data: [] };
+      return sb.from('social_comments').select('post_id').eq('text', PIN_COMMENT_PREFIX).in('post_id', ids).limit(300).then(function (mres) {
+        if (!mres || mres.error) return { data: [] };
+        var pinnedIds = [];
+        (mres.data || []).forEach(function (r) {
+          if (r && r.post_id && pinnedIds.indexOf(r.post_id) === -1) pinnedIds.push(r.post_id);
+        });
+        if (!pinnedIds.length) return { data: [] };
+        return sb.from('social_posts').select(POST_FIELDS).in('id', pinnedIds)
+          .not('text', 'like', STORY_PREFIX + '%')
+          .not('text', 'like', HIGHLIGHT_PREFIX + '%')
+          .not('text', 'like', GROUP_PREFIX + '%')
+          .order('created_at', { ascending: false })
+          .limit(10);
+      });
+    });
+  }
+
+  function fetchPinnedPostsForFeed() {
+    return sb.from('social_comments').select('post_id').eq('text', PIN_COMMENT_PREFIX).limit(300).then(function (mres) {
+      if (!mres || mres.error) return { data: [] };
+      var ids = [];
+      (mres.data || []).forEach(function (r) {
+        if (r && r.post_id && ids.indexOf(r.post_id) === -1) ids.push(r.post_id);
+      });
+      if (!ids.length) return { data: [] };
+      return sb.from('social_posts').select(POST_FIELDS).in('id', ids)
+        .not('text', 'like', STORY_PREFIX + '%')
+        .not('text', 'like', HIGHLIGHT_PREFIX + '%')
+        .not('text', 'like', GROUP_PREFIX + '%')
+        .order('created_at', { ascending: false })
+        .limit(30);
+    });
+  }
+
+  function setLocalPinned(postId, pinned) {
+    eachPost(postId, function (p) { p.pinned = pinned; });
+    for (var i = 0; i < state.bookmarks.length; i++) {
+      if (state.bookmarks[i].id === postId) state.bookmarks[i].pinned = pinned;
+    }
+    sortPinnedPosts(state.feed);
+    sortPinnedPosts(state.profilePosts);
+    sortPinnedPosts(state.userPosts);
+  }
+
+  function togglePinPost(postId) {
+    if (!me || !postId || pinBusy) return;
+    var post = getPost(postId);
+    if (!post) return;
+    if (!(post.authorId === me.id || isStaff())) return;
+    pinBusy = true;
+    closeSheet();
+    var wantPin = !post.pinned;
+    var authorId = post.authorId;
+    if (!wantPin) {
+      sb.from('social_comments').delete().eq('post_id', postId).eq('text', PIN_COMMENT_PREFIX).then(function (res) {
+        pinBusy = false;
+        if (res && res.error) {
+          toast('Не удалось изменить закрепление');
+          return;
+        }
+        setLocalPinned(postId, false);
+        toast('Закрепление снято');
+        render();
+      }).catch(function () {
+        pinBusy = false;
+        toast('Нет связи с сервером');
+      });
+      return;
+    }
+    sb.from('social_posts').select('id').eq('author_id', authorId).limit(1000).then(function (pres) {
+      if (!pres || pres.error) throw new Error('posts');
+      var ids = (pres.data || []).map(function (p) { return p && p.id; }).filter(Boolean);
+      if (!ids.length) return { data: [] };
+      return sb.from('social_comments').select('post_id').eq('text', PIN_COMMENT_PREFIX).in('post_id', ids).limit(300);
+    }).then(function (mres) {
+      if (!mres || mres.error) throw new Error('markers');
+      var seen = {};
+      var count = 0;
+      (mres.data || []).forEach(function (r) {
+        if (!r || !r.post_id || r.post_id === postId || seen[r.post_id]) return;
+        seen[r.post_id] = true;
+        count++;
+      });
+      if (count >= 3) {
+        pinBusy = false;
+        toast('Можно закрепить не больше трёх записей');
+        return null;
+      }
+      return sb.from('social_comments').insert({ post_id: postId, author_id: me.id, text: PIN_COMMENT_PREFIX }).then(function (ires) {
+        pinBusy = false;
+        if (ires && ires.error) {
+          toast('Не удалось изменить закрепление');
+          return;
+        }
+        setLocalPinned(postId, true);
+        toast('Запись закреплена');
+        render();
+      });
+    }).catch(function () {
+      pinBusy = false;
+      toast('Не удалось изменить закрепление');
+    });
+  }
+
   function loadFeed(reset) {
     if (state.feedBusy || !me) return;
     state.feedBusy = true;
@@ -3733,7 +4080,10 @@
     if (!reset && state.feed.length) {
       q = q.lt('created_at', state.feed[state.feed.length - 1].createdAt);
     }
-    q.then(function (res) {
+    var qPinned = reset ? fetchPinnedPostsForFeed() : Promise.resolve({ data: [] });
+    Promise.all([q, qPinned]).then(function (out) {
+      var res = out[0] || {};
+      var pinRes = out[1] || {};
       state.feedBusy = false;
       state.feedLoaded = true;
       if (res.error) {
@@ -3742,14 +4092,21 @@
         return;
       }
       var rows = filterVisiblePosts((res.data || []).map(mapPost));
+      var pinned = !pinRes.error
+        ? filterVisiblePosts((pinRes.data || []).map(mapPost)).filter(function (p) { return p.pinned; })
+        : [];
       if (reset) {
-        state.feed = rows;
+        state.feed = mergePinnedFirst(rows, pinned);
       } else {
         var seen = {};
         for (var i = 0; i < state.feed.length; i++) seen[state.feed[i].id] = true;
         for (var j = 0; j < rows.length; j++) {
           if (!seen[rows[j].id]) state.feed.push(rows[j]);
         }
+        for (var k = 0; k < pinned.length; k++) {
+          if (!seen[pinned[k].id]) state.feed.push(pinned[k]);
+        }
+        sortPinnedPosts(state.feed);
       }
       if (rows.length < PAGE_LIMIT) state.feedDone = true;
       if (state.view === 'feed') render();
@@ -3883,6 +4240,7 @@
         .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, avatar_url)')
         .not('text', 'like', POLL_VOTE_PREFIX + '%')
         .not('text', 'like', COMMENT_LIKE_PREFIX + '%')
+        .not('text', 'like', PIN_COMMENT_PREFIX + '%')
         .eq('post_id', postId)
         .order('created_at', { ascending: true })
         .limit(100),
@@ -3896,7 +4254,7 @@
       var likesRes = out[1] || {};
       if (res.error) { toast('Не удалось загрузить комментарии'); return; }
       var rows = (res.data || []).filter(function (row) {
-        return parsePollVote(row.text) === null && !parseCommentLikeMarker(row.text);
+        return parsePollVote(row.text) === null && !parseCommentLikeMarker(row.text) && String(row.text || '') !== PIN_COMMENT_PREFIX;
       }).map(function (row) {
         var p = row.social_profiles || {};
         var parsed = parseCommentText(row.text);
@@ -4052,25 +4410,32 @@
     if (!me) return;
     state.profilePostsBusy = true;
     if (state.view === 'profile') render();
-    sb.from('social_posts')
+    var q = sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
       .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', me.id)
       .order('created_at', { ascending: false })
-      .limit(30)
-      .then(function (res) {
-        state.profilePostsBusy = false;
-        state.profilePostsLoaded = true;
-        if (res.error) { if (state.view === 'profile') render(); return; }
-        state.profilePosts = filterVisiblePosts((res.data || []).map(mapPost));
-        if (state.view === 'profile') render();
-      }).catch(function () {
-        state.profilePostsBusy = false;
-        state.profilePostsLoaded = true;
-        if (state.view === 'profile') render();
-      });
+      .limit(30);
+    var qPinned = fetchPinnedPostsForAuthor(me.id);
+    Promise.all([q, qPinned]).then(function (out) {
+      var res = out[0] || {};
+      var pinRes = out[1] || {};
+      state.profilePostsBusy = false;
+      state.profilePostsLoaded = true;
+      if (res.error) { if (state.view === 'profile') render(); return; }
+      var rows = filterVisiblePosts((res.data || []).map(mapPost));
+      var pinned = !pinRes.error
+        ? filterVisiblePosts((pinRes.data || []).map(mapPost)).filter(function (p) { return p.pinned; })
+        : [];
+      state.profilePosts = mergePinnedFirst(rows, pinned);
+      if (state.view === 'profile') render();
+    }).catch(function () {
+      state.profilePostsBusy = false;
+      state.profilePostsLoaded = true;
+      if (state.view === 'profile') render();
+    });
   }
 
   function loadUserPosts() {
@@ -4078,27 +4443,34 @@
     if (!uid) return;
     state.userPostsBusy = true;
     if (state.view === 'user') render();
-    sb.from('social_posts')
+    var q = sb.from('social_posts')
       .select(POST_FIELDS)
       .not('text', 'like', STORY_PREFIX + '%')
       .not('text', 'like', HIGHLIGHT_PREFIX + '%')
       .not('text', 'like', GROUP_PREFIX + '%')
       .eq('author_id', uid)
       .order('created_at', { ascending: false })
-      .limit(30)
-      .then(function (res) {
-        if (state.view !== 'user' || state.userId !== uid) return;
-        state.userPostsBusy = false;
-        state.userPostsLoaded = true;
-        if (res.error) { render(); return; }
-        state.userPosts = filterVisiblePosts((res.data || []).map(mapPost));
-        render();
-      }).catch(function () {
-        if (state.view !== 'user' || state.userId !== uid) return;
-        state.userPostsBusy = false;
-        state.userPostsLoaded = true;
-        render();
-      });
+      .limit(30);
+    var qPinned = fetchPinnedPostsForAuthor(uid);
+    Promise.all([q, qPinned]).then(function (out) {
+      var res = out[0] || {};
+      var pinRes = out[1] || {};
+      if (state.view !== 'user' || state.userId !== uid) return;
+      state.userPostsBusy = false;
+      state.userPostsLoaded = true;
+      if (res.error) { render(); return; }
+      var rows = filterVisiblePosts((res.data || []).map(mapPost));
+      var pinned = !pinRes.error
+        ? filterVisiblePosts((pinRes.data || []).map(mapPost)).filter(function (p) { return p.pinned; })
+        : [];
+      state.userPosts = mergePinnedFirst(rows, pinned);
+      render();
+    }).catch(function () {
+      if (state.view !== 'user' || state.userId !== uid) return;
+      state.userPostsBusy = false;
+      state.userPostsLoaded = true;
+      render();
+    });
   }
 
   function loadPeople() {
@@ -6217,13 +6589,22 @@
 
   function closeSheet() {
     var sheet = $('socialSheet');
-    if (sheet) sheet.hidden = true;
+    var overStory = !!(sheet && sheet.classList.contains('over-story'));
+    if (sheet) {
+      sheet.hidden = true;
+      sheet.classList.remove('over-story');
+    }
     if (state.storyCreate) resetStoryCreate();
     if (state.groupCreate) state.groupCreate = null;
     resetHighlightSheets();
     forwardSeq++;
     forwardPostId = null;
     forwardPeople = {};
+    if (overStory && state.storyViewer) {
+      renderStoryViewer();
+    } else if (state.storyViewer) {
+      resumeStoryTimer();
+    }
   }
 
   function postMenu(postId) {
@@ -6234,6 +6615,9 @@
     var html = '';
     if (post.authorId === me.id) {
       html += '<button type="button" class="settings-row" data-act="edit-post" data-id="' + esc(post.id) + '"><span>Редактировать</span><span class="value">›</span></button>';
+    }
+    if (post.authorId === me.id || isStaff()) {
+      html += '<button type="button" class="settings-row" data-act="pin-post" data-id="' + esc(post.id) + '"><span>' + (post.pinned ? 'Открепить' : 'Закрепить') + '</span><span class="value">›</span></button>';
     }
     if (canDelete) {
       html += '<button type="button" class="settings-row" data-act="delete-post" data-id="' + esc(post.id) + '"><span>' + (isRepost ? 'Удалить репост' : 'Удалить запись') + '</span><span class="value">›</span></button>';
@@ -8604,6 +8988,7 @@
           if (!c || c.author_id === uid) return;
           if (parsePollVote(c.text) !== null) return;
           if (parseCommentLikeMarker(c.text)) return;
+          if (String(c.text || '') === PIN_COMMENT_PREFIX) return;
           actorIds[c.author_id] = true;
           events.push({ id: 'comment:' + c.id, kind: 'comment', createdAt: c.created_at, actorId: c.author_id, postId: p.id, read: false });
         });
@@ -9187,6 +9572,8 @@
     if (act === 'story-prev') { prevStory(); return; }
     if (act === 'story-next') { advanceStory(); return; }
     if (act === 'send-story-reply') { sendStoryReply(); return; }
+    if (act === 'like-story') { toggleStoryLike(id); return; }
+    if (act === 'story-viewers') { openStoryViewers(id); return; }
     if (act === 'pick-story-image') { state.pickTarget = 'story'; triggerFilePicker('image/*'); return; }
     if (act === 'remove-story-image') {
       if (state.storyCreate && state.storyCreate.image && state.storyCreate.image.url) URL.revokeObjectURL(state.storyCreate.image.url);
@@ -9432,6 +9819,7 @@
     if (act === 'reply-comment') { startCommentReply(postId, id); return; }
     if (act === 'cancel-comment-reply') { cancelCommentReply(postId); return; }
     if (act === 'post-menu') { postMenu(id); return; }
+    if (act === 'pin-post') { togglePinPost(id); return; }
     if (act === 'forward-post') { openForwardSheet(id); return; }
     if (act === 'forward-to') { sendForward(id); return; }
     if (act === 'edit-post') { openEditPost(id); return; }

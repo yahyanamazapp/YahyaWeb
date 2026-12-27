@@ -442,6 +442,25 @@ a.icon-btn {
   overflow-wrap: anywhere;
 }
 
+.pinned-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.pinned-label svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex: none;
+}
+
 .mention-link {
   display: inline;
   padding: 0;
@@ -2138,6 +2157,135 @@ body.story-open {
   padding: 8px 0 2px;
 }
 
+.story-views-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: rgba(244, 241, 234, 0.75);
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+.story-views-chevron {
+  font-size: 13px;
+  line-height: 1;
+  color: #f4f1ea;
+  opacity: 0.85;
+}
+
+.story-like-btn {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(13, 37, 27, 0.9);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f1ea;
+}
+
+.story-like-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.story-like-btn.liked {
+  color: #e9c375;
+  border-color: rgba(233, 195, 117, 0.65);
+}
+
+.story-like-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #e9c375;
+  color: #051510;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+}
+
+.story-viewers-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.story-viewers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.story-viewer-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.story-viewer-person-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.story-viewer-person-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.story-like-mark {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  color: #e9c375;
+}
+
+.story-like-mark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.story-viewer-person-nick {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#socialSheet.over-story {
+  z-index: 70;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .story-like-btn {
+  background: rgba(13, 37, 27, 0.9);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f1ea;
+}
+
+html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .story-like-btn.liked {
+  color: #e9c375;
+  border-color: rgba(233, 195, 117, 0.65);
+}
+
 /* Создание истории */
 .story-create {
   display: flex;
@@ -3791,6 +3939,11 @@ html:is([data-theme="dark"], [data-theme="light"]) .progress-spinner {
 .story-own-foot .story-views {
   padding: 0;
   text-align: left;
+}
+
+.story-own-foot .story-views-btn {
+  padding: 6px 2px;
+  color: rgba(244, 241, 234, 0.75);
 }
 
 .story-hl-btn {
