@@ -1,0 +1,31 @@
+name: Extract dua audio
+
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-dua-audio.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract MP3
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -y -i assets/duas/stress_source.mp4 -vn -acodec libmp3lame -b:a 96k assets/duas/stress_relief.mp3
+          ls -l assets/duas/stress_relief.mp3
+      - name: Commit audio
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/duas/stress_relief.mp3
+          git rm -f assets/duas/stress_source.mp4 .github/workflows/fetch-dua-audio.yml
+          git commit -m "Extract stress relief dua audio from gallery video"
+          git push
