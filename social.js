@@ -32,6 +32,10 @@
   var PHOTO_MARK = '\n[[photos]]';
   var MAX_PHOTOS = 4;
   var DM_FOLLOWING_MARK = '\n[[dm:following]]';
+  var STORY_CLOSE_MARK = '\n[[close:';
+  var CLOSE_FRIENDS_KEY = 'yahyaSocialCloseFriends';
+  var MUTE_KEY = 'yahyaSocialMuted';
+  var GROUP_SEEN_KEY = 'yahyaSocialGroupSeen';
   var REC_POSTS_POOL = 100;
   var REC_POSTS_LIMIT = 20;
   var VISIT_REASON = '[[visit]]';
@@ -53,7 +57,9 @@
     pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/></svg>',
     bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     bookmarkFilled: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.6-6 3.6v-14a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
-    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2 15 22l-4-9-9-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2 15 22l-4-9-9-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    bellOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 17.5h11.4l-1.3-1.8v-4.2a4.4 4.4 0 0 0-8.8 0v4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
   };
 
   var sb = null;
@@ -129,6 +135,10 @@
     storyCreate: null,
     storyText: '',
     storyViewer: null,
+    closePeople: [],
+    closePeopleLoaded: false,
+    chatsPromise: null,
+    groupsPromise: null,
     commentsOpen: {},
     comments: {},
     follows: {},
@@ -786,6 +796,10 @@
     resetStoryCreate();
     hideStoryViewer();
     closePhotoViewer();
+    state.closePeople = [];
+    state.closePeopleLoaded = false;
+    state.chatsPromise = null;
+    state.groupsPromise = null;
     storyReplyBusy = false;
     state.commentsOpen = {};
     state.comments = {};
@@ -1217,10 +1231,68 @@
 
   // MARK: - Истории
 
-  function storyCaption(raw) {
+  function parseStoryText(raw) {
     var s = String(raw == null ? '' : raw);
-    if (s.indexOf(STORY_PREFIX) === 0) return s.slice(STORY_PREFIX.length);
-    return s;
+    if (s.indexOf(STORY_PREFIX) === 0) s = s.slice(STORY_PREFIX.length);
+    var idx = s.indexOf(STORY_CLOSE_MARK);
+    if (idx === -1) return { caption: s, closeIds: [], close: false };
+    var caption = s.slice(0, idx);
+    var closeIds = [];
+    var end = s.indexOf(']]', idx + STORY_CLOSE_MARK.length);
+    if (end !== -1) {
+      closeIds = s.slice(idx + STORY_CLOSE_MARK.length, end).split(',').map(function (x) {
+        return String(x || '').trim();
+      }).filter(function (x) { return !!x; });
+    }
+    return { caption: caption, closeIds: closeIds, close: closeIds.length > 0 };
+  }
+
+  function readCloseFriends(userId) {
+    if (!userId) return [];
+    try {
+      var arr = JSON.parse(localStorage.getItem(CLOSE_FRIENDS_KEY + ':' + userId) || '[]');
+      return Array.isArray(arr) ? arr.filter(function (x) { return typeof x === 'string' && !!x; }) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function toggleCloseFriend(userId, friendId) {
+    if (!userId || !friendId) return [];
+    var list = readCloseFriends(userId);
+    var idx = list.indexOf(friendId);
+    if (idx === -1) list.push(friendId);
+    else list.splice(idx, 1);
+    try { localStorage.setItem(CLOSE_FRIENDS_KEY + ':' + userId, JSON.stringify(list)); } catch (e) {}
+    return list;
+  }
+
+  function loadClosePeople() {
+    if (!me) return Promise.resolve([]);
+    return loadFollows().then(function () {
+      var ids = Object.keys(state.followers || {});
+      if (!ids.length) {
+        state.closePeople = [];
+        state.closePeopleLoaded = true;
+        return [];
+      }
+      return sb.from('social_profiles')
+        .select('id, nick, name, gender, avatar_url')
+        .in('id', ids)
+        .then(function (res) {
+          var list = res && !res.error && res.data ? res.data.slice() : [];
+          list.sort(function (a, b) {
+            return String(a.name || a.nick || '').localeCompare(String(b.name || b.nick || ''), 'ru');
+          });
+          state.closePeople = list;
+          state.closePeopleLoaded = true;
+          return list;
+        });
+    }).catch(function () {
+      state.closePeople = [];
+      state.closePeopleLoaded = true;
+      return [];
+    });
   }
 
   function viewsWord(n) {
@@ -1286,6 +1358,8 @@
           if (!row || !row.id || !row.author_id) return;
           var created = new Date(row.created_at).getTime() || 0;
           if (!created || now - created >= STORY_TTL_MS) return;
+          var parsed = parseStoryText(row.text);
+          if (parsed.close && row.author_id !== uid && parsed.closeIds.indexOf(uid) === -1) return;
           var g = groupsById[row.author_id];
           if (!g) {
             var author;
@@ -1306,7 +1380,8 @@
           g.items.push({
             id: row.id,
             imageUrl: row.image_url || '',
-            caption: storyCaption(row.text),
+            caption: parsed.caption,
+            close: parsed.close,
             createdAt: row.created_at,
             viewIds: viewIds,
             viewedByMe: viewIds.indexOf(uid) !== -1
@@ -1645,7 +1720,7 @@
         avatarHtml(a, 'sm') +
         '<span class="story-viewer-meta">' +
           '<span class="story-viewer-name">' + esc(a.name || a.nick || 'Пользователь') + '</span>' +
-          '<span class="story-viewer-time">@' + esc(a.nick || '') + ' · ' + esc(timeAgo(item.createdAt)) + '</span>' +
+          '<span class="story-viewer-time">@' + esc(a.nick || '') + ' · ' + esc(timeAgo(item.createdAt)) + (item.close ? ' · Близкие друзья' : '') + '</span>' +
         '</span>' +
         '<button type="button" class="icon-btn plain story-close" data-act="close-story" aria-label="Закрыть">✕</button>' +
       '</div>' +
@@ -1738,19 +1813,58 @@
   function openStoryCreate() {
     if (!me) return;
     resetStoryCreate();
-    state.storyCreate = { image: null, busy: false };
+    state.storyCreate = { image: null, busy: false, closeOnly: false };
+    state.closePeople = [];
+    state.closePeopleLoaded = false;
     renderStoryCreateSheet();
+    loadClosePeople().then(function () {
+      if (state.storyCreate) renderStoryCreateSheet();
+    });
   }
 
   function renderStoryCreateSheet() {
     if (!state.storyCreate) return;
     var sc = state.storyCreate;
+    var close = !!sc.closeOnly;
+    var selectedIds = readCloseFriends(me.id);
+    var closeHtml = '';
+    if (close) {
+      if (!state.closePeopleLoaded) {
+        closeHtml = '<div class="social-center" style="padding:18px 0"><div class="progress-spinner"></div></div>';
+      } else if (!state.closePeople.length) {
+        closeHtml = '<p class="hint" style="padding:0">Пока нет подписчиков — близких друзей можно выбрать, когда вас примут в подписчики.</p>';
+      } else {
+        closeHtml = '<div class="group-pick-list story-close-list">';
+        for (var i = 0; i < state.closePeople.length; i++) {
+          var p = state.closePeople[i];
+          var on = selectedIds.indexOf(p.id) !== -1;
+          closeHtml += '<button type="button" class="group-pick-row' + (on ? ' selected' : '') + '" data-act="toggle-story-close-friend" data-id="' + esc(p.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+            avatarHtml(p, 'sm') +
+            '<span class="group-pick-text">' +
+              '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
+              '<span class="person-sub">@' + esc(p.nick) + '</span>' +
+            '</span>' +
+            '<span class="group-pick-check">' + (on ? '✓' : '') + '</span>' +
+          '</button>';
+        }
+        closeHtml += '</div>';
+      }
+    }
     var html = '<div class="story-create">' +
       (sc.image
         ? '<div class="story-create-preview"><img src="' + esc(sc.image.url) + '" alt="Фото"><button type="button" class="icon-btn plain compose-remove" data-act="remove-story-image" aria-label="Убрать фото">✕</button></div>'
         : '<button type="button" class="story-create-photo" data-act="pick-story-image"><span class="story-create-photo-icon">' + ICON.image + '</span><span>Выбрать фото</span></button>') +
       '<textarea class="social-textarea story-create-text" id="storyText" maxlength="' + STORY_MAX_TEXT + '" placeholder="Текст истории…">' + esc(state.storyText) + '</textarea>' +
-      '<p class="hint" style="padding:0">История видна вашим подписчикам и исчезнет через 24 часа.</p>' +
+      '<div class="settings-group">' +
+        '<div class="settings-row">' +
+          '<span>Только близкие друзья</span>' +
+          '<button type="button" class="switch' + (close ? ' on' : '') + '" data-act="toggle-story-close" aria-label="Только близкие друзья"></button>' +
+        '</div>' +
+      '</div>' +
+      closeHtml +
+      '<p class="hint" style="padding:0">' + (close
+        ? 'История будет видна только выбранным подписчикам и исчезнет через 24 часа.'
+        : 'История видна вашим подписчикам и исчезнет через 24 часа.') + '</p>' +
       '<div class="card-actions">' +
         '<button type="button" class="btn gold small" data-act="publish-story"' + (sc.busy ? ' disabled' : '') + '>' + (sc.busy ? 'Публикуем…' : 'Опубликовать') + '</button>' +
         (sc.image ? '<button type="button" class="btn small" data-act="pick-story-image">Другое фото</button>' : '') +
@@ -1767,16 +1881,25 @@
       toast('Добавьте фото или текст истории');
       return;
     }
+    var closeIds = [];
+    if (sc.closeOnly) {
+      closeIds = readCloseFriends(me.id).filter(function (id) { return !!state.followers[id]; });
+      if (!closeIds.length) {
+        toast('Выберите близких друзей');
+        return;
+      }
+    }
     sc.busy = true;
     renderStoryCreateSheet();
     var chain = Promise.resolve(null);
     if (sc.image && sc.image.blob) {
       chain = chain.then(function () { return uploadImage(sc.image.blob, 'stories'); });
     }
+    var storyText = STORY_PREFIX + text + (closeIds.length ? STORY_CLOSE_MARK + closeIds.join(',') + ']]' : '');
     chain.then(function (imageUrl) {
       return sb.from('social_posts').insert({
         author_id: me.id,
-        text: STORY_PREFIX + text,
+        text: storyText,
         image_url: imageUrl || null
       }).select('id').single();
     }).then(function (res) {
@@ -2350,6 +2473,8 @@
       '</div>';
     }
     var blockedCount = Object.keys(state.blocked).length;
+    var closeCount = me ? readCloseFriends(me.id).length : 0;
+    var mutedCount = countMutedChats();
     root.innerHTML =
       '<div class="view-head">' +
         '<button type="button" class="icon-btn plain" data-act="settings-back" aria-label="Назад">' + ICON.back + '</button>' +
@@ -2396,6 +2521,8 @@
         '<p class="eyebrow">Ещё</p>' +
         '<div class="settings-group">' +
           '<button type="button" class="settings-row" data-act="open-bookmarks"><span>Закладки</span><span class="value">' + state.bookmarkIds.length + ' ›</span></button>' +
+          '<button type="button" class="settings-row" data-act="notif-settings"><span>Уведомления</span><span class="value">' + (mutedCount ? mutedCount + ' выкл. ›' : '›') + '</span></button>' +
+          '<button type="button" class="settings-row" data-act="close-friends"><span>Близкие друзья</span><span class="value">' + closeCount + ' ›</span></button>' +
           (isStaff() ? '<button type="button" class="settings-row" data-act="admin"><span>' + (me.is_admin ? 'Админ-панель' : 'Модерация') + '</span><span class="value">›</span></button>' : '') +
           (state.followRequests.length ? '<button type="button" class="settings-row" data-act="follow-requests"><span>Заявки на подписку</span><span class="value">' + state.followRequests.length + ' ›</span></button>' : '') +
           '<button type="button" class="settings-row" data-act="accounts"><span>Аккаунты</span><span class="value">' + readAccounts().length + ' ›</span></button>' +
@@ -2578,6 +2705,7 @@
       var prefix = g.last.sender_id === me.id ? 'Вы: ' : (g.last.senderName ? g.last.senderName + ': ' : '');
       preview = prefix + messagePreview(g.last.text);
     }
+    var muted = isGroupMuted(g.id);
     return '<button type="button" class="card chat-row group-row" data-act="open-group" data-id="' + esc(g.id) + '">' +
       '<span class="avatar avatar-md group-avatar">' + esc(groupInitial(g.name)) + '</span>' +
       '<span class="chat-row-text">' +
@@ -2586,6 +2714,8 @@
       '</span>' +
       '<span class="chat-row-meta">' +
         '<span class="chat-row-time">' + esc(timeShort((g.last && g.last.created_at) || g.createdAt)) + '</span>' +
+        (g.unread && !muted ? '<span class="unread-badge">' + g.unread + '</span>' : '') +
+        (muted ? '<span class="chat-row-muted" aria-label="Уведомления отключены" title="Уведомления отключены">' + ICON.bellOff + '</span>' : '') +
       '</span>' +
     '</button>';
   }
@@ -2593,6 +2723,7 @@
   function chatRow(c) {
     var o = c.other || {};
     var preview = c.last ? ((c.last.sender_id === me.id ? 'Вы: ' : '') + messagePreview(c.last.text)) : 'Нет сообщений';
+    var muted = isChatMuted(c.id);
     return '<button type="button" class="card chat-row" data-act="open-chat" data-id="' + esc(c.id) + '">' +
       avatarHtml(o, 'md') +
       '<span class="chat-row-text">' +
@@ -2601,7 +2732,8 @@
       '</span>' +
       '<span class="chat-row-meta">' +
         '<span class="chat-row-time">' + esc(c.last ? timeShort(c.last.created_at) : '') + '</span>' +
-        (c.unread ? '<span class="unread-badge">' + c.unread + '</span>' : '') +
+        (c.unread && !muted ? '<span class="unread-badge">' + c.unread + '</span>' : '') +
+        (muted ? '<span class="chat-row-muted" aria-label="Уведомления отключены" title="Уведомления отключены">' + ICON.bellOff + '</span>' : '') +
       '</span>' +
     '</button>';
   }
@@ -2614,6 +2746,7 @@
       return;
     }
     var allowed = dmAllowed(o);
+    var muted = isChatMuted(state.activeChatId);
     root.innerHTML =
       '<div class="chat-head">' +
         '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
@@ -2624,6 +2757,7 @@
             '<span class="chat-peer-nick">@' + esc(o.nick || '') + '</span>' +
           '</span>' +
         '</button>' +
+        '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-chat" data-id="' + esc(state.activeChatId) + '" aria-label="' + (muted ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (muted ? ICON.bellOff : ICON.bell) + '</button>' +
         '<button type="button" class="icon-btn plain" data-act="user-menu" data-id="' + esc(o.id) + '" aria-label="Действия">⋯</button>' +
       '</div>' +
       '<div class="chat-messages" id="chatMessages">' + chatMessagesHtml() + '</div>' +
@@ -3369,10 +3503,11 @@
   }
 
   function loadChats() {
-    if (!me) return;
+    if (!me) return Promise.resolve();
+    if (state.chatsBusy && state.chatsPromise) return state.chatsPromise;
     state.chatsBusy = true;
     if (state.view === 'chats') render();
-    sb.from('social_conversations')
+    var p = sb.from('social_conversations')
       .select('id, user_a, user_b, last_message_at')
       .or('user_a.eq.' + me.id + ',user_b.eq.' + me.id)
       .order('last_message_at', { ascending: false })
@@ -3429,6 +3564,8 @@
         toast('Нет связи с сервером');
         if (state.view === 'chats') render();
       });
+    state.chatsPromise = p;
+    return p;
   }
 
   function loadMessages(first) {
@@ -3561,11 +3698,12 @@
     var payload = groupMsgPayload(row && row.text);
     if (payload === null) return null;
     if (parseReactionMessage(payload)) return null;
-    var p = (row && row.social_profiles) || {};
+    var prof = (row && row.social_profiles) || {};
     return {
+      id: row.id,
       text: payload,
       sender_id: row.author_id,
-      senderName: p.name || p.nick || '',
+      senderName: prof.name || prof.nick || '',
       created_at: row.created_at
     };
   }
@@ -3578,7 +3716,8 @@
   }
 
   function loadGroups() {
-    if (!me || state.groupsBusy) return;
+    if (!me) return Promise.resolve();
+    if (state.groupsBusy && state.groupsPromise) return state.groupsPromise;
     var uid = me.id;
     state.groupsBusy = true;
     if (state.view === 'chats') render();
@@ -3595,7 +3734,7 @@
       .eq('author_id', uid)
       .like('text', GROUP_LEAVE_PREFIX + '%')
       .limit(200);
-    Promise.all([qOwn, qMember, qLeave]).then(function (out) {
+    var p = Promise.all([qOwn, qMember, qLeave]).then(function (out) {
       var leftIds = {};
       ((out[2] && out[2].data) || []).forEach(function (r) { if (r && r.post_id) leftIds[r.post_id] = true; });
       var ids = [];
@@ -3625,16 +3764,31 @@
       state.groupsLoaded = true;
       if (out && out.groupsRes && !out.groupsRes.error) {
         var last = {};
+        var unreadCounts = {};
         ((out.msgsRes && out.msgsRes.data) || []).forEach(function (m) {
-          if (!m || !m.post_id || last[m.post_id]) return;
+          if (!m || !m.post_id) return;
           var prev = groupRowPreview(m);
-          if (prev) last[m.post_id] = prev;
+          if (!prev) return;
+          if (!last[m.post_id]) last[m.post_id] = prev;
+          if (m.author_id !== uid) {
+            var info = groupSeenInfo(m.post_id);
+            var created = new Date(m.created_at).getTime() || 0;
+            if (info.known && created > info.ts) unreadCounts[m.post_id] = (unreadCounts[m.post_id] || 0) + 1;
+          }
         });
         var list = [];
         (out.groupsRes.data || []).forEach(function (row) {
           var g = parseGroupPost(row);
           if (!g) return;
           g.last = last[g.id] || null;
+          var info = groupSeenInfo(g.id);
+          if (!info.known) {
+            var baseTs = g.last ? new Date(g.last.created_at).getTime() : Date.now();
+            markGroupSeen(g.id, isFinite(baseTs) && baseTs > 0 ? baseTs : Date.now());
+            g.unread = 0;
+          } else {
+            g.unread = unreadCounts[g.id] || 0;
+          }
           list.push(g);
         });
         list.sort(function (a, b) {
@@ -3653,6 +3807,8 @@
       state.groups = [];
       if (state.view === 'chats') render();
     });
+    state.groupsPromise = p;
+    return p;
   }
 
   function openGroupCreate() {
@@ -3938,6 +4094,17 @@
           renderChatMessages();
           if (first || near) scrollChatToBottom();
         }
+        var latestMsg = parsed.messages.length ? parsed.messages[parsed.messages.length - 1] : null;
+        markGroupSeen(gid, latestMsg ? latestMsg.createdAt : new Date().toISOString());
+        var hadGroupUnread = false;
+        for (var gi = 0; gi < state.groups.length; gi++) {
+          if (state.groups[gi].id === gid) {
+            if (state.groups[gi].unread > 0) hadGroupUnread = true;
+            state.groups[gi].unread = 0;
+            break;
+          }
+        }
+        if (hadGroupUnread) loadNotifications(false);
       }).catch(function () {});
   }
 
@@ -3969,6 +4136,7 @@
             '<span class="chat-peer-nick" id="groupMemberCount">' + (g.memberCount ? esc(membersWord(g.memberCount)) : '') + '</span>' +
           '</span>' +
         '</div>' +
+        '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-group" data-id="' + esc(state.activeGroupId) + '" aria-label="' + (isGroupMuted(state.activeGroupId) ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (isGroupMuted(state.activeGroupId) ? ICON.bellOff : ICON.bell) + '</button>' +
         '<button type="button" class="btn small group-leave-btn" data-act="leave-group">Выйти</button>' +
       '</div>' +
       '<div class="chat-messages" id="chatMessages">' + chatMessagesHtml() + '</div>' +
@@ -4708,7 +4876,7 @@
       });
     } else if (target === 'story') {
       compressImage(file, 1600, 0.85).then(function (blob) {
-        if (!state.storyCreate) state.storyCreate = { image: null, busy: false };
+        if (!state.storyCreate) state.storyCreate = { image: null, busy: false, closeOnly: false };
         if (state.storyCreate.image && state.storyCreate.image.url) URL.revokeObjectURL(state.storyCreate.image.url);
         state.storyCreate.image = { blob: blob, url: URL.createObjectURL(blob) };
         renderStoryCreateSheet();
@@ -5099,6 +5267,90 @@
       render();
       openBlockedSheet();
     }).catch(function () { toast('Нет связи с сервером'); });
+  }
+
+  function openCloseFriendsSheet() {
+    if (!me) return;
+    openSheet('Близкие друзья', '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>');
+    loadClosePeople().then(function () {
+      renderCloseFriendsSheet();
+    });
+  }
+
+  function renderCloseFriendsSheet() {
+    if (!me) return;
+    var selected = readCloseFriends(me.id);
+    var rows = '';
+    if (!state.closePeopleLoaded) {
+      rows = '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
+    } else if (!state.closePeople.length) {
+      rows = '<div class="social-empty"><p class="hint">Пока нет подписчиков. Когда вас примут в подписчики, они появятся здесь.</p></div>';
+    } else {
+      rows = '<div class="group-pick-list">';
+      for (var i = 0; i < state.closePeople.length; i++) {
+        var p = state.closePeople[i];
+        var on = selected.indexOf(p.id) !== -1;
+        rows += '<button type="button" class="group-pick-row' + (on ? ' selected' : '') + '" data-act="toggle-close-friend" data-id="' + esc(p.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          avatarHtml(p, 'sm') +
+          '<span class="group-pick-text">' +
+            '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
+            '<span class="person-sub">@' + esc(p.nick) + '</span>' +
+          '</span>' +
+          '<span class="group-pick-check">' + (on ? '✓' : '') + '</span>' +
+        '</button>';
+      }
+      rows += '</div>';
+    }
+    openSheet('Близкие друзья',
+      '<p class="hint" style="padding:0 0 8px">Отметьте подписчиков, которым будут видны истории «Только близкие друзья». Остальные подписчики эти истории не увидят.</p>' + rows);
+  }
+
+  function openNotificationSettingsSheet() {
+    if (!me) return;
+    openSheet('Уведомления', '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>');
+    Promise.all([loadChats(), loadGroups()]).then(function () {
+      if (!me) return;
+      renderNotificationSettingsSheet();
+    });
+  }
+
+  function renderNotificationSettingsSheet() {
+    if (!me) return;
+    var muted = muteState();
+    var chats = state.chats || [];
+    var groups = state.groups || [];
+    var html = '';
+    if (chats.length) {
+      html += '<p class="eyebrow" style="margin:2px 0 0">Личные чаты</p><div class="settings-group">';
+      for (var i = 0; i < chats.length; i++) {
+        var c = chats[i];
+        var o = c.other || {};
+        var on = !muted.chats[c.id];
+        html += '<div class="settings-row">' +
+          '<span class="notif-setting-name">' + esc(o.name || o.nick || 'Пользователь') + '</span>' +
+          '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle-mute-chat" data-id="' + esc(c.id) + '" aria-label="Уведомления от чата"></button>' +
+        '</div>';
+      }
+      html += '</div>';
+    }
+    if (groups.length) {
+      html += '<p class="eyebrow" style="margin:8px 0 0">Группы</p><div class="settings-group">';
+      for (var j = 0; j < groups.length; j++) {
+        var g = groups[j];
+        var gon = !muted.groups[g.id];
+        html += '<div class="settings-row">' +
+          '<span class="notif-setting-name">' + esc(g.name || 'Группа') + '</span>' +
+          '<button type="button" class="switch' + (gon ? ' on' : '') + '" data-act="toggle-mute-group" data-id="' + esc(g.id) + '" aria-label="Уведомления от группы"></button>' +
+        '</div>';
+      }
+      html += '</div>';
+    }
+    if (!html) {
+      html = '<div class="social-empty"><p class="hint">Пока нет чатов и групп.</p></div>';
+    } else {
+      html += '<p class="hint" style="padding:6px 0 0">Выключенный переключатель отключает уведомления только от этого чата или группы — переписка и сообщения остаются доступны.</p>';
+    }
+    openSheet('Уведомления', html);
   }
 
   function openSheet(title, html) {
@@ -7041,6 +7293,114 @@
 
   // MARK: - Уведомления
 
+  function readMuteMap() {
+    try {
+      var map = JSON.parse(localStorage.getItem(MUTE_KEY) || '{}');
+      return map && typeof map === 'object' ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function muteState() {
+    if (!me) return { chats: {}, groups: {} };
+    var map = readMuteMap();
+    var s = map[me.id];
+    if (!s || typeof s !== 'object') s = {};
+    return {
+      chats: s.chats && typeof s.chats === 'object' ? s.chats : {},
+      groups: s.groups && typeof s.groups === 'object' ? s.groups : {}
+    };
+  }
+
+  function saveMuteState(next) {
+    if (!me) return;
+    var map = readMuteMap();
+    map[me.id] = next;
+    try { localStorage.setItem(MUTE_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  function isChatMuted(convId) {
+    if (!convId) return false;
+    return !!muteState().chats[convId];
+  }
+
+  function isGroupMuted(groupId) {
+    if (!groupId) return false;
+    return !!muteState().groups[groupId];
+  }
+
+  function countMutedChats() {
+    var s = muteState();
+    return Object.keys(s.chats).length + Object.keys(s.groups).length;
+  }
+
+  function setChatMuted(convId, muted) {
+    if (!convId) return;
+    var s = muteState();
+    if (muted) s.chats[convId] = true;
+    else delete s.chats[convId];
+    saveMuteState(s);
+  }
+
+  function setGroupMuted(groupId, muted) {
+    if (!groupId) return;
+    var s = muteState();
+    if (muted) s.groups[groupId] = true;
+    else delete s.groups[groupId];
+    saveMuteState(s);
+  }
+
+  function toggleChatMute(convId) {
+    if (!me || !convId) return;
+    var next = !isChatMuted(convId);
+    setChatMuted(convId, next);
+    toast(next ? 'Уведомления от чата отключены' : 'Уведомления от чата включены');
+    if (state.view !== 'notifications') render();
+    loadNotifications(false);
+    if (state.view === 'chats') loadChats();
+  }
+
+  function toggleGroupMute(groupId) {
+    if (!me || !groupId) return;
+    var next = !isGroupMuted(groupId);
+    setGroupMuted(groupId, next);
+    toast(next ? 'Уведомления от группы отключены' : 'Уведомления от группы включены');
+    if (state.view !== 'notifications') render();
+    loadNotifications(false);
+    if (state.view === 'chats') loadGroups();
+  }
+
+  function readGroupSeenMap() {
+    try {
+      var map = JSON.parse(localStorage.getItem(GROUP_SEEN_KEY) || '{}');
+      return map && typeof map === 'object' ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function groupSeenInfo(groupId) {
+    if (!me || !groupId) return { known: false, ts: 0 };
+    var map = readGroupSeenMap();
+    var per = map[me.id];
+    if (!per || typeof per !== 'object' || !per[groupId]) return { known: false, ts: 0 };
+    var t = new Date(per[groupId]).getTime();
+    return { known: isFinite(t) && t > 0, ts: isFinite(t) && t > 0 ? t : 0 };
+  }
+
+  function markGroupSeen(groupId, ts) {
+    if (!me || !groupId) return;
+    var when = ts ? new Date(ts) : new Date();
+    if (!isFinite(when.getTime())) when = new Date();
+    var info = groupSeenInfo(groupId);
+    if (info.known && when.getTime() <= info.ts) return;
+    var map = readGroupSeenMap();
+    if (!map[me.id] || typeof map[me.id] !== 'object') map[me.id] = {};
+    map[me.id][groupId] = when.toISOString();
+    try { localStorage.setItem(GROUP_SEEN_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
   function readNotifSeenMap() {
     try {
       var map = JSON.parse(localStorage.getItem(NOTIF_SEEN_KEY) || '{}');
@@ -7118,6 +7478,7 @@
     if (n.kind === 'request') return name + ' хочет подписаться на вас';
     if (n.kind === 'follow') return name + ' подписался на вас';
     if (n.kind === 'message') return name + ' отправил вам сообщение';
+    if (n.kind === 'group') return name + ' написал в группе «' + (n.groupName || 'Группа') + '»';
     if (n.kind === 'mention') return name + (n.mentionKind === 'comment' ? ' упомянул вас в комментарии' : ' упомянул вас в записи');
     return name;
   }
@@ -7216,7 +7577,7 @@
         .order('created_at', { ascending: false })
         .limit(50)
       : Promise.resolve({ data: [] });
-    return Promise.all([qPosts, qFollows, qMessages, qMentionPosts, qMentionComments]).then(function (out) {
+    return Promise.all([qPosts, qFollows, qMessages, qMentionPosts, qMentionComments, loadGroups()]).then(function (out) {
       if (seq !== state.notifSeq || !me || me.id !== uid) return;
       var postsRes = out[0] || {};
       var followsRes = out[1] || {};
@@ -7293,6 +7654,25 @@
           read: false
         });
       });
+      (state.groups || []).forEach(function (g) {
+        if (!g || !g.unread || g.unread <= 0 || !g.last) return;
+        if (g.last.sender_id === uid) return;
+        actorIds[g.last.sender_id] = true;
+        events.push({
+          id: 'group:' + g.id + ':' + (g.last.id || g.last.created_at),
+          kind: 'group',
+          createdAt: g.last.created_at,
+          actorId: g.last.sender_id,
+          groupId: g.id,
+          groupName: g.name || 'Группа',
+          read: false
+        });
+      });
+      events = events.filter(function (ev) {
+        if (ev.kind === 'message' && isChatMuted(ev.conversationId)) return false;
+        if (ev.kind === 'group' && isGroupMuted(ev.groupId)) return false;
+        return true;
+      });
       var ids = Object.keys(actorIds);
       var qProfiles = ids.length
         ? sb.from('social_profiles').select('id, nick, name, gender, avatar_url').in('id', ids)
@@ -7357,6 +7737,11 @@
     }
     if (n.kind === 'message') {
       openChatFromNotification(n.conversationId);
+      return;
+    }
+    if (n.kind === 'group') {
+      closeSheet();
+      openGroup(n.groupId, findGroup(n.groupId));
       return;
     }
     if (n.kind === 'follow' || n.kind === 'request') {
@@ -7771,6 +8156,25 @@
       return;
     }
     if (act === 'publish-story') { publishStory(); return; }
+    if (act === 'toggle-story-close') {
+      if (!state.storyCreate) return;
+      state.storyCreate.closeOnly = !state.storyCreate.closeOnly;
+      if (state.storyCreate.closeOnly && !state.closePeopleLoaded) {
+        loadClosePeople().then(function () { if (state.storyCreate) renderStoryCreateSheet(); });
+      }
+      renderStoryCreateSheet();
+      return;
+    }
+    if (act === 'toggle-story-close-friend') {
+      if (!me || !id) return;
+      toggleCloseFriend(me.id, id);
+      var storyOn = readCloseFriends(me.id).indexOf(id) !== -1;
+      el.classList.toggle('selected', storyOn);
+      el.setAttribute('aria-pressed', storyOn ? 'true' : 'false');
+      var storyChk = el.querySelector('.group-pick-check');
+      if (storyChk) storyChk.textContent = storyOn ? '✓' : '';
+      return;
+    }
     if (act === 'open-photo') { openPhotoViewer(el.getAttribute('data-url') || ''); return; }
     if (act === 'close-photo') { closePhotoViewer(); return; }
     if (act === 'search-back') {
@@ -7950,6 +8354,31 @@
     if (act === 'unblock-sheet') { unblockFromSheet(id); return; }
     if (act === 'blocked-list') { openBlockedSheet(); return; }
     if (act === 'rules') { openRules(); return; }
+    if (act === 'notif-settings') { openNotificationSettingsSheet(); return; }
+    if (act === 'close-friends') { openCloseFriendsSheet(); return; }
+    if (act === 'toggle-close-friend') {
+      if (!me || !id) return;
+      toggleCloseFriend(me.id, id);
+      var closeOn = readCloseFriends(me.id).indexOf(id) !== -1;
+      el.classList.toggle('selected', closeOn);
+      el.setAttribute('aria-pressed', closeOn ? 'true' : 'false');
+      var closeChk = el.querySelector('.group-pick-check');
+      if (closeChk) closeChk.textContent = closeOn ? '✓' : '';
+      if (state.view === 'settings') render();
+      return;
+    }
+    if (act === 'toggle-mute-chat') {
+      if (!me || !id) return;
+      toggleChatMute(id);
+      el.classList.toggle('on', !isChatMuted(id));
+      return;
+    }
+    if (act === 'toggle-mute-group') {
+      if (!me || !id) return;
+      toggleGroupMute(id);
+      el.classList.toggle('on', !isGroupMuted(id));
+      return;
+    }
     if (act === 'open-settings') { state.view = 'settings'; state.profileEdit = false; render(); return; }
     if (act === 'settings-back') { state.view = 'profile'; state.profileEdit = false; state.profilePostsLoaded = false; render(); return; }
     if (act === 'admin') { openAdmin(); return; }
