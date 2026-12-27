@@ -2351,6 +2351,28 @@ html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .story-like-btn
   white-space: nowrap;
 }
 
+.chats-search-bar {
+  margin-bottom: 2px;
+}
+
+.chats-search-title {
+  margin: 4px 2px -2px;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.chats-msg-row .search-post-line {
+  -webkit-line-clamp: 3;
+}
+
+.bubble.msg-focus {
+  box-shadow: 0 0 0 2px var(--gold), 0 0 20px rgba(233, 195, 117, 0.35);
+  transition: box-shadow 0.35s ease;
+}
+
 .group-avatar {
   background: rgba(55, 163, 118, 0.18);
   border: 1px solid rgba(55, 163, 118, 0.45);

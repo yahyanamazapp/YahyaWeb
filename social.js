@@ -121,6 +121,11 @@
   var forwardBusy = false;
   var pageSwipe = null;
   var communityHistoryGuard = false;
+  var chatsSearchTimer = null;
+  var pendingChatFocus = null;
+  var pendingGroupFocus = null;
+  var chatFocusAnchor = null;
+  var groupFocusAnchor = null;
 
   var state = {
     ready: false,
@@ -177,6 +182,12 @@
     chats: [],
     chatsBusy: false,
     chatsLoaded: false,
+    chatsQuery: '',
+    chatsSearchBusy: false,
+    chatsSearchLoaded: true,
+    chatsSearchSeq: 0,
+    chatsSearchChats: [],
+    chatsSearchMessages: [],
     groups: [],
     groupsLoaded: false,
     groupsBusy: false,
@@ -849,6 +860,20 @@
     state.chats = [];
     state.chatsBusy = false;
     state.chatsLoaded = false;
+    state.chatsQuery = '';
+    state.chatsSearchBusy = false;
+    state.chatsSearchLoaded = true;
+    state.chatsSearchSeq = 0;
+    state.chatsSearchChats = [];
+    state.chatsSearchMessages = [];
+    if (chatsSearchTimer) {
+      clearTimeout(chatsSearchTimer);
+      chatsSearchTimer = null;
+    }
+    pendingChatFocus = null;
+    pendingGroupFocus = null;
+    chatFocusAnchor = null;
+    groupFocusAnchor = null;
     state.groups = [];
     state.groupsLoaded = false;
     state.groupsBusy = false;
@@ -3549,7 +3574,7 @@
     }
   }
 
-  function renderChats(root) {
+  function chatsListHtml() {
     var items = [];
     for (var i = 0; i < state.chats.length; i++) {
       var c = state.chats[i];
@@ -3572,14 +3597,275 @@
       var busy = state.chatsBusy || state.groupsBusy;
       rows = '<div class="social-empty"><p class="hint">' + (busy ? 'Загружаем…' : 'Пока нет сообщений. Напишите кому-нибудь из раздела «Люди» или создайте группу.') + '</p></div>';
     }
+    return rows;
+  }
+
+  function chatsSearchActive() {
+    return !!String(state.chatsQuery || '').trim();
+  }
+
+  function chatsSearchChatRow(item) {
+    if (item.kind === 'group') {
+      var g = item.group || {};
+      return '<button type="button" class="card chat-row group-row" data-act="search-open-group" data-group="' + esc(g.id) + '">' +
+        '<span class="avatar avatar-md group-avatar">' + esc(groupInitial(g.name)) + '</span>' +
+        '<span class="chat-row-text">' +
+          '<span class="chat-row-name">' + esc(g.name || 'Группа') + '</span>' +
+          '<span class="chat-row-preview">Группа' + (g.memberCount ? ' · ' + esc(membersWord(g.memberCount)) : '') + '</span>' +
+        '</span>' +
+      '</button>';
+    }
+    var o = item.other || {};
+    return '<button type="button" class="card chat-row" data-act="search-open-chat" data-conv="' + esc(item.convId) + '" data-other="' + esc(o.id || '') + '">' +
+      avatarHtml(o, 'md') +
+      '<span class="chat-row-text">' +
+        '<span class="chat-row-name">' + esc(o.name || o.nick || 'Пользователь') + '</span>' +
+        '<span class="chat-row-preview">' + (o.nick ? '@' + esc(o.nick) : 'Личные сообщения') + '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function chatsSearchMessageRow(item) {
+    if (item.kind === 'group') {
+      return '<button type="button" class="card search-post-row chats-msg-row" data-act="search-open-message" data-kind="group" data-group="' + esc(item.groupId) + '" data-id="' + esc(item.messageId) + '" data-created="' + esc(item.createdAt) + '">' +
+        '<span class="avatar avatar-sm group-avatar">' + esc(groupInitial(item.groupName)) + '</span>' +
+        '<span class="search-post-text">' +
+          '<span class="search-post-author">' + esc(item.groupName || 'Группа') + (item.senderName ? ' · ' + esc(item.senderName) : '') + ' · ' + esc(timeAgo(item.createdAt)) + '</span>' +
+          '<span class="search-post-line">' + esc(item.preview) + '</span>' +
+        '</span>' +
+      '</button>';
+    }
+    var o = item.other || {};
+    return '<button type="button" class="card search-post-row chats-msg-row" data-act="search-open-message" data-kind="dm" data-conv="' + esc(item.convId) + '" data-other="' + esc(o.id || '') + '" data-id="' + esc(item.messageId) + '" data-created="' + esc(item.createdAt) + '">' +
+      avatarHtml(o, 'sm') +
+      '<span class="search-post-text">' +
+        '<span class="search-post-author">' + esc(o.name || o.nick || 'Пользователь') + ' · ' + esc(timeAgo(item.createdAt)) + '</span>' +
+        '<span class="search-post-line">' + esc(item.preview) + '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function chatsSearchHtml() {
+    if (!chatsSearchActive()) return chatsListHtml();
+    if (state.chatsSearchBusy && !state.chatsSearchLoaded) {
+      return '<div class="social-center"><div class="progress-spinner"></div></div>';
+    }
+    var chats = state.chatsSearchChats || [];
+    var msgs = state.chatsSearchMessages || [];
+    if (!chats.length && !msgs.length) {
+      return '<div class="social-empty"><p class="hint">Ничего не найдено</p></div>';
+    }
+    var html = '';
+    if (chats.length) {
+      html += '<p class="chats-search-title">Чаты и группы</p>';
+      for (var i = 0; i < chats.length; i++) html += chatsSearchChatRow(chats[i]);
+    }
+    if (msgs.length) {
+      html += '<p class="chats-search-title">Сообщения</p>';
+      for (var j = 0; j < msgs.length; j++) html += chatsSearchMessageRow(msgs[j]);
+    }
+    return html;
+  }
+
+  function renderChatsList() {
+    if (state.view !== 'chats') return;
+    var el = $('chatsList');
+    if (!el) return;
+    el.innerHTML = chatsSearchHtml();
+  }
+
+  function renderChats(root) {
+    var active = document.activeElement;
+    var keepFocus = !!(active && active.id === 'chatsSearch');
+    var caret = null;
+    if (keepFocus) {
+      try { caret = active.selectionStart; } catch (e) {}
+    }
     root.innerHTML =
       '<div class="view-head chats-head">' +
         '<h1>Сообщения</h1>' +
         '<button type="button" class="btn gold small chats-new-group" data-act="open-group-create">Создать группу</button>' +
       '</div>' +
-      '<div class="social-list">' + rows + '</div>';
+      '<div class="rec-search-bar chats-search-bar">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.8 15.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
+        '<input class="rec-search-input chats-search-input" id="chatsSearch" type="search" placeholder="Поиск по чатам и сообщениям" autocomplete="off" autocapitalize="off" value="' + esc(state.chatsQuery || '') + '">' +
+      '</div>' +
+      '<div class="social-list" id="chatsList">' + chatsSearchHtml() + '</div>';
+    if (keepFocus) {
+      var inp = $('chatsSearch');
+      if (inp) {
+        try { inp.focus(); } catch (e) {}
+        if (caret !== null) {
+          try { inp.setSelectionRange(caret, caret); } catch (e2) {}
+        }
+      }
+    }
     if (!state.chatsLoaded && !state.chatsBusy) loadChats();
     if (!state.groupsLoaded && !state.groupsBusy) loadGroups();
+  }
+
+  function runChatsSearch() {
+    if (!me) return;
+    var q = String(state.chatsQuery || '').trim();
+    var seq = ++state.chatsSearchSeq;
+    if (!q) {
+      state.chatsSearchChats = [];
+      state.chatsSearchMessages = [];
+      state.chatsSearchBusy = false;
+      state.chatsSearchLoaded = true;
+      renderChatsList();
+      return;
+    }
+    state.chatsSearchBusy = true;
+    state.chatsSearchLoaded = false;
+    renderChatsList();
+    var needle = q.toLowerCase();
+    var pat = '%' + q + '%';
+    var convP = sb.from('social_conversations')
+      .select('id, user_a, user_b, last_message_at')
+      .or('user_a.eq.' + me.id + ',user_b.eq.' + me.id)
+      .order('last_message_at', { ascending: false })
+      .limit(100);
+    var dmMsgP = sb.from('social_messages')
+      .select('id, conversation_id, sender_id, text, created_at')
+      .ilike('text', pat)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    var groupsP = state.groupsLoaded
+      ? Promise.resolve(state.groups)
+      : loadGroups().then(function () { return state.groups; });
+    Promise.all([convP, dmMsgP, groupsP]).then(function (out) {
+      if (seq !== state.chatsSearchSeq) return;
+      var convRes = out[0] || {};
+      var dmRes = out[1] || {};
+      var groups = out[2] || [];
+      var convs = (!convRes.error && convRes.data) ? convRes.data : [];
+      var convById = {};
+      var otherIds = [];
+      var seenOther = {};
+      for (var i = 0; i < convs.length; i++) {
+        var c = convs[i];
+        if (!c || !c.id) continue;
+        var oid = c.user_a === me.id ? c.user_b : c.user_a;
+        convById[c.id] = { conv: c, otherId: oid, other: null };
+        if (oid && !seenOther[oid]) {
+          seenOther[oid] = true;
+          otherIds.push(oid);
+        }
+      }
+      var profP = otherIds.length
+        ? sb.from('social_profiles').select('id, nick, name, gender, avatar_url').in('id', otherIds)
+        : Promise.resolve({ data: [] });
+      var groupIds = [];
+      for (var gi = 0; gi < groups.length; gi++) {
+        if (groups[gi] && groups[gi].id) groupIds.push(groups[gi].id);
+      }
+      var groupMsgP = groupIds.length
+        ? sb.from('social_comments')
+            .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)')
+            .in('post_id', groupIds)
+            .like('text', GROUP_MSG_PREFIX + '%')
+            .ilike('text', pat)
+            .order('created_at', { ascending: false })
+            .limit(100)
+        : Promise.resolve({ data: [] });
+      return Promise.all([profP, groupMsgP]).then(function (out2) {
+        if (seq !== state.chatsSearchSeq) return;
+        var profs = {};
+        ((out2[0] && out2[0].data) || []).forEach(function (p) {
+          if (p && p.id) profs[p.id] = p;
+        });
+        Object.keys(convById).forEach(function (cid) {
+          var entry = convById[cid];
+          entry.other = profs[entry.otherId] || { id: entry.otherId, nick: '', name: 'Пользователь', gender: 'm', avatar_url: '' };
+        });
+        var chatResults = [];
+        Object.keys(convById).forEach(function (cid) {
+          var entry = convById[cid];
+          var o = entry.other;
+          var hay = ((o.name || '') + ' ' + (o.nick || '')).toLowerCase();
+          if (hay.indexOf(needle) !== -1) {
+            chatResults.push({
+              kind: 'dm',
+              convId: cid,
+              other: o,
+              ts: new Date(entry.conv.last_message_at || 0).getTime() || 0
+            });
+          }
+        });
+        var groupById = {};
+        for (var g = 0; g < groups.length; g++) {
+          var grp = groups[g];
+          if (!grp || !grp.id) continue;
+          groupById[grp.id] = grp;
+          if (String(grp.name || '').toLowerCase().indexOf(needle) !== -1) {
+            chatResults.push({
+              kind: 'group',
+              group: grp,
+              ts: new Date((grp.last && grp.last.created_at) || grp.createdAt || 0).getTime() || 0
+            });
+          }
+        }
+        chatResults.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+        var msgResults = [];
+        var dmRows = (!dmRes.error && dmRes.data) ? dmRes.data : [];
+        for (var d = 0; d < dmRows.length; d++) {
+          var m = dmRows[d];
+          if (!m || !m.id) continue;
+          var text = String(m.text || '');
+          if (parseReactionMessage(text)) continue;
+          if (parseVoiceMessage(text)) continue;
+          if (parseForwardMessage(text)) continue;
+          if (text.indexOf('[[') === 0) continue;
+          var info = convById[m.conversation_id];
+          if (!info) continue;
+          msgResults.push({
+            kind: 'dm',
+            convId: m.conversation_id,
+            other: info.other,
+            messageId: m.id,
+            createdAt: m.created_at,
+            preview: text
+          });
+        }
+        var gRows = (out2[1] && !out2[1].error && out2[1].data) ? out2[1].data : [];
+        for (var gm = 0; gm < gRows.length; gm++) {
+          var row = gRows[gm];
+          if (!row || !row.id) continue;
+          var payload = groupMsgPayload(row.text);
+          if (payload === null) continue;
+          if (parseReactionMessage(payload)) continue;
+          if (payload.indexOf('[[') === 0) continue;
+          var group = groupById[row.post_id];
+          if (!group) continue;
+          var senderProf = row.social_profiles || {};
+          msgResults.push({
+            kind: 'group',
+            groupId: row.post_id,
+            groupName: group.name || 'Группа',
+            senderName: row.author_id === me.id ? (me.name || me.nick || '') : (senderProf.name || senderProf.nick || ''),
+            messageId: row.id,
+            createdAt: row.created_at,
+            preview: payload
+          });
+        }
+        msgResults.sort(function (a, b) {
+          return (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0);
+        });
+        state.chatsSearchBusy = false;
+        state.chatsSearchLoaded = true;
+        state.chatsSearchChats = chatResults;
+        state.chatsSearchMessages = msgResults;
+        renderChatsList();
+      });
+    }).catch(function () {
+      if (seq !== state.chatsSearchSeq) return;
+      state.chatsSearchBusy = false;
+      state.chatsSearchLoaded = true;
+      state.chatsSearchChats = [];
+      state.chatsSearchMessages = [];
+      renderChatsList();
+    });
   }
 
   function groupInitial(name) {
@@ -3744,6 +4030,23 @@
   function renderChatMessages() {
     var el = $('chatMessages');
     if (el) el.innerHTML = chatMessagesHtml();
+  }
+
+  function focusChatMessage(messageId) {
+    if (!messageId) return;
+    var box = $('chatMessages');
+    if (!box) return;
+    var nodes = box.querySelectorAll('[data-msg]');
+    var target = null;
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-msg') === messageId) { target = nodes[i]; break; }
+    }
+    if (!target) return;
+    var bubble = target.classList.contains('bubble') ? target : (target.closest ? target.closest('.bubble') : null);
+    if (!bubble) return;
+    try { bubble.scrollIntoView({ block: 'center' }); } catch (e) { try { bubble.scrollIntoView(); } catch (e2) {} }
+    bubble.classList.add('msg-focus');
+    setTimeout(function () { bubble.classList.remove('msg-focus'); }, 2200);
   }
 
   function isNearBottom() {
@@ -4707,7 +5010,7 @@
     if (!me) return Promise.resolve();
     if (state.chatsBusy && state.chatsPromise) return state.chatsPromise;
     state.chatsBusy = true;
-    if (state.view === 'chats') render();
+    if (state.view === 'chats') renderChatsList();
     var p = sb.from('social_conversations')
       .select('id, user_a, user_b, last_message_at')
       .or('user_a.eq.' + me.id + ',user_b.eq.' + me.id)
@@ -4718,7 +5021,7 @@
           state.chatsBusy = false;
           state.chatsLoaded = true;
           toast('Не удалось загрузить сообщения');
-          if (state.view === 'chats') render();
+          renderChatsList();
           return;
         }
         var convs = res.data || [];
@@ -4757,13 +5060,13 @@
               last_message_at: c.last_message_at
             };
           });
-          if (state.view === 'chats') render();
+          if (state.view === 'chats') renderChatsList();
         });
       }).catch(function () {
         state.chatsBusy = false;
         state.chatsLoaded = true;
         toast('Нет связи с сервером');
-        if (state.view === 'chats') render();
+        renderChatsList();
       });
     state.chatsPromise = p;
     return p;
@@ -4773,54 +5076,89 @@
     if (!state.activeChatId) return;
     var convId = state.activeChatId;
     var near = isNearBottom();
-    sb.from('social_messages')
-      .select('id, conversation_id, sender_id, text, created_at, read_at')
-      .eq('conversation_id', convId)
-      .order('created_at', { ascending: true })
-      .limit(200)
-      .then(function (res) {
-        if (state.view !== 'chat' || state.activeChatId !== convId) return;
-        if (res.error) return;
-        var rows = res.data || [];
-        var msgs = [];
-        var reactionRows = [];
-        var ids = {};
-        for (var r = 0; r < rows.length; r++) {
-          var rx = parseReactionMessage(rows[r].text);
-          if (rx) reactionRows.push({ row: rows[r], rx: rx });
-          else {
-            msgs.push(rows[r]);
-            ids[rows[r].id] = true;
-          }
+    var focus = pendingChatFocus && pendingChatFocus.convId === convId ? pendingChatFocus : null;
+    var anchorAt = '';
+    if (focus && focus.createdAt) anchorAt = focus.createdAt;
+    else if (chatFocusAnchor && chatFocusAnchor.convId === convId && chatFocusAnchor.createdAt) anchorAt = chatFocusAnchor.createdAt;
+    var req;
+    if (anchorAt) {
+      var selFields = 'id, conversation_id, sender_id, text, created_at, read_at';
+      var qBefore = sb.from('social_messages')
+        .select(selFields)
+        .eq('conversation_id', convId)
+        .lte('created_at', anchorAt)
+        .order('created_at', { ascending: false })
+        .limit(60);
+      var qAfter = sb.from('social_messages')
+        .select(selFields)
+        .eq('conversation_id', convId)
+        .gt('created_at', anchorAt)
+        .order('created_at', { ascending: true })
+        .limit(200);
+      req = Promise.all([qBefore, qAfter]).then(function (out) {
+        var err = (out[0] && out[0].error) || (out[1] && out[1].error);
+        if (err) return { error: err };
+        var beforeRows = ((out[0] && out[0].data) || []).slice().reverse();
+        var afterRows = (out[1] && out[1].data) || [];
+        return { data: beforeRows.concat(afterRows) };
+      });
+    } else {
+      req = sb.from('social_messages')
+        .select('id, conversation_id, sender_id, text, created_at, read_at')
+        .eq('conversation_id', convId)
+        .order('created_at', { ascending: true })
+        .limit(200);
+    }
+    req.then(function (res) {
+      if (state.view !== 'chat' || state.activeChatId !== convId) return;
+      if (!res || res.error) return;
+      var rows = res.data || [];
+      var msgs = [];
+      var reactionRows = [];
+      var ids = {};
+      for (var r = 0; r < rows.length; r++) {
+        var rx = parseReactionMessage(rows[r].text);
+        if (rx) reactionRows.push({ row: rows[r], rx: rx });
+        else {
+          msgs.push(rows[r]);
+          ids[rows[r].id] = true;
         }
-        var reactions = {};
-        for (var k = 0; k < reactionRows.length; k++) {
-          var rr = reactionRows[k];
-          if (!ids[rr.rx.targetId]) continue;
-          var target = rr.rx.targetId;
-          if (!reactions[target]) reactions[target] = [];
-          var entry = { rowId: rr.row.id, userId: rr.row.sender_id, emoji: rr.rx.emoji, createdAt: rr.row.created_at };
-          var arr = reactions[target];
-          var foundIdx = -1;
-          for (var a = 0; a < arr.length; a++) {
-            if (arr[a].userId === rr.row.sender_id) { foundIdx = a; break; }
-          }
-          if (foundIdx === -1) arr.push(entry);
-          else if ((new Date(rr.row.created_at).getTime() || 0) >= (new Date(arr[foundIdx].createdAt).getTime() || 0)) arr[foundIdx] = entry;
+      }
+      var reactions = {};
+      for (var k = 0; k < reactionRows.length; k++) {
+        var rr = reactionRows[k];
+        if (!ids[rr.rx.targetId]) continue;
+        var target = rr.rx.targetId;
+        if (!reactions[target]) reactions[target] = [];
+        var entry = { rowId: rr.row.id, userId: rr.row.sender_id, emoji: rr.rx.emoji, createdAt: rr.row.created_at };
+        var arr = reactions[target];
+        var foundIdx = -1;
+        for (var a = 0; a < arr.length; a++) {
+          if (arr[a].userId === rr.row.sender_id) { foundIdx = a; break; }
         }
-        var sigParts = [];
-        for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
-        var sig = sigParts.join('|');
-        var changed = sig !== state.messagesSig;
-        if (changed) {
-          state.messagesSig = sig;
-          state.messages = msgs;
-          state.reactions = reactions;
-          renderChatMessages();
-          if (first || near) scrollChatToBottom();
-        }
-        markRead(convId, msgs);
-      }).catch(function () {});
+        if (foundIdx === -1) arr.push(entry);
+        else if ((new Date(rr.row.created_at).getTime() || 0) >= (new Date(arr[foundIdx].createdAt).getTime() || 0)) arr[foundIdx] = entry;
+      }
+      var sigParts = [];
+      for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
+      var sig = sigParts.join('|');
+      var changed = sig !== state.messagesSig;
+      if (changed) {
+        state.messagesSig = sig;
+        state.messages = msgs;
+        state.reactions = reactions;
+        renderChatMessages();
+        if (focus) focusChatMessage(focus.messageId);
+        else if (first || near) scrollChatToBottom();
+      } else if (focus) {
+        focusChatMessage(focus.messageId);
+      }
+      if (focus) {
+        pendingChatFocus = null;
+        if (focus.createdAt) chatFocusAnchor = { convId: convId, createdAt: focus.createdAt };
+      }
+      markRead(convId, msgs);
+    }).catch(function () {});
   }
 
   function markRead(convId, msgs) {
@@ -4921,7 +5259,7 @@
     if (state.groupsBusy && state.groupsPromise) return state.groupsPromise;
     var uid = me.id;
     state.groupsBusy = true;
-    if (state.view === 'chats') render();
+    if (state.view === 'chats') renderChatsList();
     var qOwn = sb.from('social_posts')
       .select('id, author_id, text, created_at')
       .like('text', GROUP_PREFIX + '%')
@@ -5001,12 +5339,12 @@
       } else {
         state.groups = [];
       }
-      if (state.view === 'chats') render();
+      if (state.view === 'chats') renderChatsList();
     }).catch(function () {
       state.groupsBusy = false;
       state.groupsLoaded = true;
       state.groups = [];
-      if (state.view === 'chats') render();
+      if (state.view === 'chats') renderChatsList();
     });
     state.groupsPromise = p;
     return p;
@@ -5143,7 +5481,7 @@
       });
   }
 
-  function openGroup(groupId, group) {
+  function openGroup(groupId, group, focus) {
     if (!me || !groupId) return;
     closeSheet();
     stopChatPolling();
@@ -5155,6 +5493,10 @@
     state.groupSending = false;
     state.voiceRecording = false;
     state.voiceSending = false;
+    pendingGroupFocus = focus && focus.messageId ? { groupId: groupId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
+    groupFocusAnchor = focus && focus.createdAt ? { groupId: groupId, createdAt: focus.createdAt } : null;
+    pendingChatFocus = null;
+    chatFocusAnchor = null;
     state.view = 'group';
     render();
     loadGroupInfo(groupId).then(function () {
@@ -5266,47 +5608,83 @@
     if (!state.activeGroupId) return;
     var gid = state.activeGroupId;
     var near = isNearBottom();
-    sb.from('social_comments')
-      .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)')
-      .eq('post_id', gid)
-      .order('created_at', { ascending: false })
-      .limit(500)
-      .then(function (res) {
-        if (state.view !== 'group' || state.activeGroupId !== gid) return;
-        if (res.error) return;
-        var rows = (res.data || []).slice().reverse();
-        var parsed = parseGroupComments(rows, gid);
-        var sigParts = [];
-        for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
-        var sig = sigParts.join('|');
-        var changed = sig !== state.groupMessagesSig;
-        var g = state.activeGroup;
-        if (g) {
-          var nextCount = parsed.memberCount;
-          if (nextCount > 0 && g.memberCount !== nextCount) {
-            g.memberCount = nextCount;
-            updateGroupHeaderUi();
-          }
+    var focus = pendingGroupFocus && pendingGroupFocus.groupId === gid ? pendingGroupFocus : null;
+    var anchorAt = '';
+    if (focus && focus.createdAt) anchorAt = focus.createdAt;
+    else if (groupFocusAnchor && groupFocusAnchor.groupId === gid && groupFocusAnchor.createdAt) anchorAt = groupFocusAnchor.createdAt;
+    var req;
+    if (anchorAt) {
+      var selFields = 'id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)';
+      var qBefore = sb.from('social_comments')
+        .select(selFields)
+        .eq('post_id', gid)
+        .lte('created_at', anchorAt)
+        .order('created_at', { ascending: false })
+        .limit(80);
+      var qAfter = sb.from('social_comments')
+        .select(selFields)
+        .eq('post_id', gid)
+        .gt('created_at', anchorAt)
+        .order('created_at', { ascending: true })
+        .limit(400);
+      req = Promise.all([qBefore, qAfter]).then(function (out) {
+        var err = (out[0] && out[0].error) || (out[1] && out[1].error);
+        if (err) return { error: err };
+        var beforeRows = ((out[0] && out[0].data) || []).slice().reverse();
+        var afterRows = (out[1] && out[1].data) || [];
+        return { data: beforeRows.concat(afterRows) };
+      });
+    } else {
+      req = sb.from('social_comments')
+        .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)')
+        .eq('post_id', gid)
+        .order('created_at', { ascending: false })
+        .limit(500);
+    }
+    req.then(function (res) {
+      if (state.view !== 'group' || state.activeGroupId !== gid) return;
+      if (!res || res.error) return;
+      var rows = (res.data || []).slice();
+      if (!anchorAt) rows.reverse();
+      var parsed = parseGroupComments(rows, gid);
+      var sigParts = [];
+      for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
+      var sig = sigParts.join('|');
+      var changed = sig !== state.groupMessagesSig;
+      var g = state.activeGroup;
+      if (g) {
+        var nextCount = parsed.memberCount;
+        if (nextCount > 0 && g.memberCount !== nextCount) {
+          g.memberCount = nextCount;
+          updateGroupHeaderUi();
         }
-        if (changed) {
-          state.groupMessagesSig = sig;
-          state.groupMessages = parsed.messages;
-          state.groupReactions = parsed.reactions;
-          renderChatMessages();
-          if (first || near) scrollChatToBottom();
+      }
+      if (changed) {
+        state.groupMessagesSig = sig;
+        state.groupMessages = parsed.messages;
+        state.groupReactions = parsed.reactions;
+        renderChatMessages();
+        if (focus) focusChatMessage(focus.messageId);
+        else if (first || near) scrollChatToBottom();
+      } else if (focus) {
+        focusChatMessage(focus.messageId);
+      }
+      if (focus) {
+        pendingGroupFocus = null;
+        if (focus.createdAt) groupFocusAnchor = { groupId: gid, createdAt: focus.createdAt };
+      }
+      var latestMsg = parsed.messages.length ? parsed.messages[parsed.messages.length - 1] : null;
+      markGroupSeen(gid, latestMsg ? latestMsg.createdAt : new Date().toISOString());
+      var hadGroupUnread = false;
+      for (var gi = 0; gi < state.groups.length; gi++) {
+        if (state.groups[gi].id === gid) {
+          if (state.groups[gi].unread > 0) hadGroupUnread = true;
+          state.groups[gi].unread = 0;
+          break;
         }
-        var latestMsg = parsed.messages.length ? parsed.messages[parsed.messages.length - 1] : null;
-        markGroupSeen(gid, latestMsg ? latestMsg.createdAt : new Date().toISOString());
-        var hadGroupUnread = false;
-        for (var gi = 0; gi < state.groups.length; gi++) {
-          if (state.groups[gi].id === gid) {
-            if (state.groups[gi].unread > 0) hadGroupUnread = true;
-            state.groups[gi].unread = 0;
-            break;
-          }
-        }
-        if (hadGroupUnread) loadNotifications(false);
-      }).catch(function () {});
+      }
+      if (hadGroupUnread) loadNotifications(false);
+    }).catch(function () {});
   }
 
   function updateGroupHeaderUi() {
@@ -7580,6 +7958,10 @@
         state.messages = [];
         state.messagesSig = '';
         state.reactions = {};
+        pendingChatFocus = null;
+        chatFocusAnchor = null;
+        pendingGroupFocus = null;
+        groupFocusAnchor = null;
         state.view = 'chat';
         render();
         loadMessages(true);
@@ -7592,7 +7974,7 @@
       });
   }
 
-  function openChat(convId) {
+  function openChat(convId, focus) {
     var c = null;
     for (var i = 0; i < state.chats.length; i++) {
       if (state.chats[i].id === convId) c = state.chats[i];
@@ -7603,10 +7985,45 @@
     state.messages = [];
     state.messagesSig = '';
     state.reactions = {};
+    pendingChatFocus = focus && focus.messageId ? { convId: c.id, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
+    chatFocusAnchor = focus && focus.createdAt ? { convId: c.id, createdAt: focus.createdAt } : null;
+    pendingGroupFocus = null;
+    groupFocusAnchor = null;
     state.view = 'chat';
     render();
     loadMessages(true);
     startChatPolling();
+  }
+
+  function openChatFromSearch(convId, otherId, focus) {
+    if (!me || !convId) return;
+    var known = null;
+    for (var i = 0; i < state.chats.length; i++) {
+      if (state.chats[i].id === convId) { known = state.chats[i]; break; }
+    }
+    if (known) { openChat(convId, focus); return; }
+    closeSheet();
+    sb.from('social_profiles')
+      .select('id, nick, name, gender, avatar_url, dm_policy, is_private, bio')
+      .eq('id', otherId)
+      .maybeSingle()
+      .then(function (res) {
+        if (state.view !== 'chats') return;
+        var other = res && !res.error && res.data ? res.data : { id: otherId, nick: '', name: 'Пользователь', gender: 'm', avatar_url: '' };
+        state.activeChatId = convId;
+        state.chatOther = other;
+        state.messages = [];
+        state.messagesSig = '';
+        state.reactions = {};
+        pendingChatFocus = focus && focus.messageId ? { convId: convId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
+        chatFocusAnchor = focus && focus.createdAt ? { convId: convId, createdAt: focus.createdAt } : null;
+        pendingGroupFocus = null;
+        groupFocusAnchor = null;
+        state.view = 'chat';
+        render();
+        loadMessages(true);
+        startChatPolling();
+      }).catch(function () { toast('Нет связи с сервером'); });
   }
 
   function formatVoiceDuration(sec) {
@@ -9195,6 +9612,10 @@
             state.messages = [];
             state.messagesSig = '';
             state.reactions = {};
+            pendingChatFocus = null;
+            chatFocusAnchor = null;
+            pendingGroupFocus = null;
+            groupFocusAnchor = null;
             state.view = 'chat';
             render();
             loadMessages(true);
@@ -9884,6 +10305,26 @@
     if (act === 'admin-toggle-admin') { adminToggleAdmin(id); return; }
     if (act === 'open-chat') { openChat(id); return; }
     if (act === 'open-group') { openGroup(id); return; }
+    if (act === 'search-open-chat') {
+      openChatFromSearch(el.getAttribute('data-conv') || '', el.getAttribute('data-other') || '', null);
+      return;
+    }
+    if (act === 'search-open-group') {
+      openGroup(el.getAttribute('data-group') || '');
+      return;
+    }
+    if (act === 'search-open-message') {
+      var msgKind = el.getAttribute('data-kind') || '';
+      var msgCreated = el.getAttribute('data-created') || '';
+      if (msgKind === 'group') {
+        var searchGid = el.getAttribute('data-group') || '';
+        openGroup(searchGid, null, { groupId: searchGid, messageId: id, createdAt: msgCreated });
+      } else {
+        var searchConv = el.getAttribute('data-conv') || '';
+        openChatFromSearch(searchConv, el.getAttribute('data-other') || '', { convId: searchConv, messageId: id, createdAt: msgCreated });
+      }
+      return;
+    }
     if (act === 'open-group-create') { openGroupCreate(); return; }
     if (act === 'toggle-group-pick') { toggleGroupPick(id); return; }
     if (act === 'create-group') { createGroup(); return; }
@@ -9900,6 +10341,10 @@
       state.groupMessages = [];
       state.groupReactions = {};
       state.groupMessagesSig = '';
+      pendingChatFocus = null;
+      pendingGroupFocus = null;
+      chatFocusAnchor = null;
+      groupFocusAnchor = null;
       render();
       return;
     }
@@ -10017,6 +10462,32 @@
       }, 280);
       return;
     }
+    if (t.id === 'chatsSearch') {
+      state.chatsQuery = t.value;
+      state.chatsSearchSeq++;
+      if (chatsSearchTimer) {
+        clearTimeout(chatsSearchTimer);
+        chatsSearchTimer = null;
+      }
+      if (!t.value.trim()) {
+        state.chatsSearchBusy = false;
+        state.chatsSearchLoaded = true;
+        state.chatsSearchChats = [];
+        state.chatsSearchMessages = [];
+        renderChatsList();
+        return;
+      }
+      state.chatsSearchBusy = true;
+      state.chatsSearchLoaded = false;
+      state.chatsSearchChats = [];
+      state.chatsSearchMessages = [];
+      renderChatsList();
+      chatsSearchTimer = setTimeout(function () {
+        chatsSearchTimer = null;
+        runChatsSearch();
+      }, 280);
+      return;
+    }
     if (t.id === 'bookmarksSearch') {
       state.bookmarksQuery = t.value;
       renderBookmarksList();
@@ -10080,6 +10551,10 @@
     document.addEventListener('click', onClick);
     document.addEventListener('click', onPostDoubleTap);
     document.addEventListener('input', onInput);
+    document.addEventListener('search', function (ev) {
+      var t = ev.target;
+      if (t && t.id === 'chatsSearch' && !String(t.value || '').trim()) onInput(ev);
+    });
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('pointerdown', onChatPointerDown);
     document.addEventListener('pointermove', onChatPointerMove);
