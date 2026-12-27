@@ -34,6 +34,8 @@
   var DM_FOLLOWING_MARK = '\n[[dm:following]]';
   var REC_POSTS_POOL = 100;
   var REC_POSTS_LIMIT = 20;
+  var VISIT_REASON = '[[visit]]';
+  var VISIT_KEY = 'yahyaSocialVisit';
 
   var ICON = {
     heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9.5A4.2 4.2 0 0 1 12 7.8 4.2 4.2 0 0 1 19 10.5C19 15.7 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
@@ -200,7 +202,7 @@
     searchBusy: false,
     searchLoaded: true,
     searchSeq: 0,
-    admin: { section: 'reports', loaded: {}, busy: false, reports: [], posts: [], people: [], messages: [] }
+    admin: { section: 'stats', loaded: {}, busy: false, stats: null, reports: [], posts: [], people: [], messages: [] }
   };
 
   // MARK: - Helpers
@@ -702,6 +704,40 @@
     }).catch(function () {});
   }
 
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function localDayStartTs(daysAgo) {
+    var d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - (daysAgo || 0));
+    return d.getTime();
+  }
+
+  function logVisit() {
+    if (!me) return;
+    var key = VISIT_KEY + ':' + me.id;
+    var day = todayKey();
+    try {
+      if (localStorage.getItem(key) === day) return;
+      localStorage.setItem(key, day);
+    } catch (err) {}
+    sb.from('social_reports').insert({
+      reporter_id: me.id,
+      target_kind: 'profile',
+      target_id: me.id,
+      reason: VISIT_REASON
+    }).then(function (res) {
+      if (res && res.error) {
+        try { localStorage.removeItem(key); } catch (err) {}
+      }
+    }).catch(function () {
+      try { localStorage.removeItem(key); } catch (err) {}
+    });
+  }
+
   function startSession(sess) {
     if (!sess || !sess.user) return;
     if (session && session.user && session.user.id === sess.user.id && me) {
@@ -719,6 +755,7 @@
       state.addingAccount = false;
       state.prevAccountId = null;
       state.bookmarkIds = readBookmarkIds(me.id);
+      logVisit();
       Promise.all([loadFollows(), loadBlocks(), loadFollowRequests(), loadMyCounts()]).then(function () {
         var applied = applyPendingCommunity();
         render();
@@ -843,7 +880,7 @@
     }
     pendingPostFocus = null;
     state.prevView = 'feed';
-    state.admin = { section: 'reports', loaded: {}, busy: false, reports: [], posts: [], people: [], messages: [] };
+    state.admin = { section: 'stats', loaded: {}, busy: false, stats: null, reports: [], posts: [], people: [], messages: [] };
   }
 
   function endSession() {
@@ -5487,7 +5524,7 @@
     if (!me || !isStaff()) return;
     closeSheet();
     state.view = 'admin';
-    state.admin.section = 'reports';
+    state.admin.section = 'stats';
     state.admin.loaded = {};
     state.admin.busy = false;
     render();
@@ -5501,9 +5538,82 @@
 
   function loadAdminSection(section) {
     if (!me || !isStaff()) return;
+    if (section === 'stats') { loadAdminStats(); return; }
     if (section === 'reports') { loadAdminReports(); return; }
     if (section === 'posts') { loadAdminPosts(); return; }
     if (section === 'people') { loadAdminPeople(); return; }
+  }
+
+  function loadAdminStats() {
+    state.admin.busy = true;
+    if (state.view === 'admin') render();
+    var todayStart = new Date(localDayStartTs(0)).toISOString();
+    var weekStart = new Date(localDayStartTs(6)).toISOString();
+    var qTotalUsers = sb.from('social_profiles').select('id', { count: 'exact', head: true });
+    var qNewToday = sb.from('social_profiles').select('id', { count: 'exact', head: true }).gte('created_at', todayStart);
+    var qNewWeek = sb.from('social_profiles').select('id', { count: 'exact', head: true }).gte('created_at', weekStart);
+    var qTotalVisits = sb.from('social_reports').select('id', { count: 'exact', head: true }).eq('reason', VISIT_REASON);
+    var qWeekVisits = sb.from('social_reports').select('id', { count: 'exact', head: true }).eq('reason', VISIT_REASON).gte('created_at', weekStart);
+    var qVisitRows = sb.from('social_reports')
+      .select('reporter_id, created_at')
+      .eq('reason', VISIT_REASON)
+      .gte('created_at', weekStart)
+      .order('created_at', { ascending: false })
+      .limit(10000);
+    Promise.all([qTotalUsers, qNewToday, qNewWeek, qTotalVisits, qWeekVisits, qVisitRows]).then(function (out) {
+      state.admin.busy = false;
+      state.admin.loaded.stats = true;
+      var failed = out.some(function (r) { return !r || r.error; });
+      if (failed) {
+        state.admin.stats = null;
+        toast('Не удалось загрузить статистику');
+        if (state.view === 'admin') render();
+        return;
+      }
+      var rows = out[5].data || [];
+      var days = [];
+      var dayMap = {};
+      for (var d = 6; d >= 0; d--) {
+        var ts = localDayStartTs(d);
+        var dt = new Date(ts);
+        var key = dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+        var item = { key: key, label: pad2(dt.getDate()) + '.' + pad2(dt.getMonth() + 1), visits: 0, uniques: {} };
+        dayMap[key] = item;
+        days.push(item);
+      }
+      var weekUnique = {};
+      rows.forEach(function (row) {
+        var created = new Date(row.created_at);
+        if (isNaN(created.getTime())) return;
+        var key = created.getFullYear() + '-' + pad2(created.getMonth() + 1) + '-' + pad2(created.getDate());
+        var item = dayMap[key];
+        if (!item) return;
+        item.visits++;
+        if (row.reporter_id) item.uniques[row.reporter_id] = true;
+        if (row.reporter_id) weekUnique[row.reporter_id] = true;
+      });
+      var todayItem = days[days.length - 1] || { visits: 0, uniques: {} };
+      state.admin.stats = {
+        totalUsers: out[0].count || 0,
+        newToday: out[1].count || 0,
+        newWeek: out[2].count || 0,
+        totalVisits: out[3].count || 0,
+        weekVisits: out[4].count || 0,
+        weekUniques: Object.keys(weekUnique).length,
+        todayVisits: todayItem.visits,
+        todayUniques: Object.keys(todayItem.uniques).length,
+        days: days.map(function (x) {
+          return { label: x.label, visits: x.visits, uniques: Object.keys(x.uniques).length };
+        })
+      };
+      if (state.view === 'admin') render();
+    }).catch(function () {
+      state.admin.busy = false;
+      state.admin.loaded.stats = true;
+      state.admin.stats = null;
+      toast('Нет связи с сервером');
+      if (state.view === 'admin') render();
+    });
   }
 
   function loadAdminReports() {
@@ -5511,6 +5621,7 @@
     if (state.view === 'admin') render();
     sb.from('social_reports')
       .select('id, reporter_id, target_kind, target_id, reason, created_at')
+      .neq('reason', VISIT_REASON)
       .order('created_at', { ascending: false })
       .limit(100)
       .then(function (res) {
@@ -5521,7 +5632,7 @@
           if (state.view === 'admin') render();
           return;
         }
-        var reports = res.data || [];
+        var reports = (res.data || []).filter(function (r) { return r.reason !== VISIT_REASON; });
         var postIds = [];
         var commentIds = [];
         var profileIds = [];
@@ -5667,8 +5778,9 @@
       renderSettingsScreen(root);
       return;
     }
-    var section = state.admin.section || 'reports';
+    var section = state.admin.section || 'stats';
     var tabs = [
+      { id: 'stats', t: 'Статистика' },
       { id: 'reports', t: 'Жалобы' },
       { id: 'posts', t: 'Записи' },
       { id: 'people', t: 'Люди' }
@@ -5681,6 +5793,8 @@
     var body = '';
     if (state.admin.busy && !state.admin.loaded[section]) {
       body = '<div class="social-center"><div class="progress-spinner"></div></div>';
+    } else if (section === 'stats') {
+      body = adminStatsHtml();
     } else if (section === 'reports') {
       body = adminReportsHtml();
     } else if (section === 'posts') {
@@ -5696,6 +5810,48 @@
       seg +
       '<div class="social-list">' + body + '</div>';
     if (!state.admin.loaded[section] && !state.admin.busy) loadAdminSection(section);
+  }
+
+  function adminStatsHtml() {
+    var s = state.admin.stats;
+    if (!s) return '<div class="social-empty"><p class="hint">Статистика пока недоступна</p></div>';
+    var maxVisits = 1;
+    s.days.forEach(function (d) { if (d.visits > maxVisits) maxVisits = d.visits; });
+    var bars = '';
+    s.days.forEach(function (d) {
+      var pct = d.visits ? Math.max(4, Math.round(d.visits / maxVisits * 100)) : 0;
+      bars += '<div class="stats-bar-col" title="' + esc(d.label + ': ' + d.visits + ', уникальных: ' + d.uniques) + '">' +
+        '<span class="stats-bar-val">' + d.visits + '</span>' +
+        '<div class="stats-bar-track"><div class="stats-bar-fill' + (d.visits ? '' : ' zero') + '" style="height:' + pct + '%"></div></div>' +
+        '<span class="stats-bar-label">' + esc(d.label) + '</span>' +
+      '</div>';
+    });
+    return '<div class="stats-grid">' +
+      '<div class="stat-card wide">' +
+        '<span class="stat-label">Пользователей всего</span>' +
+        '<span class="stat-value">' + s.totalUsers + '</span>' +
+        '<span class="stat-sub">Новых сегодня: ' + s.newToday + ' · за 7 дней: ' + s.newWeek + '</span>' +
+      '</div>' +
+      '<div class="stat-card">' +
+        '<span class="stat-label">Посещений сегодня</span>' +
+        '<span class="stat-value">' + s.todayVisits + '</span>' +
+        '<span class="stat-sub">Уникальных: ' + s.todayUniques + '</span>' +
+      '</div>' +
+      '<div class="stat-card">' +
+        '<span class="stat-label">Посещений за 7 дней</span>' +
+        '<span class="stat-value">' + s.weekVisits + '</span>' +
+        '<span class="stat-sub">Уникальных: ' + s.weekUniques + '</span>' +
+      '</div>' +
+      '<div class="stat-card wide">' +
+        '<span class="stat-label">Посещений всего</span>' +
+        '<span class="stat-value">' + s.totalVisits + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card stats-chart-card">' +
+      '<p class="eyebrow">Посещения за 7 дней</p>' +
+      '<div class="stats-bars">' + bars + '</div>' +
+      '<p class="hint">Считаются входы участников в сообщество (не более одного в день с устройства).</p>' +
+    '</div>';
   }
 
   function adminReportsHtml() {
