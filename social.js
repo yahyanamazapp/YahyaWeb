@@ -2089,11 +2089,13 @@
     sv.innerHTML = '<div class="story-viewer-panel">' +
       '<div class="story-progress">' + bars + '</div>' +
       '<div class="story-viewer-head">' +
-        avatarHtml(a, 'sm') +
-        '<span class="story-viewer-meta">' +
-          '<span class="story-viewer-name">' + esc(a.name || a.nick || 'Пользователь') + '</span>' +
-          '<span class="story-viewer-time">@' + esc(a.nick || '') + ' · ' + esc(timeAgo(item.createdAt)) + (item.close ? ' · Близкие друзья' : '') + '</span>' +
-        '</span>' +
+        '<button type="button" class="story-viewer-author" data-act="story-open-user" data-id="' + esc(a.id || '') + '">' +
+          avatarHtml(a, 'sm') +
+          '<span class="story-viewer-meta">' +
+            '<span class="story-viewer-name">' + esc(a.name || a.nick || 'Пользователь') + '</span>' +
+            '<span class="story-viewer-time">@' + esc(a.nick || '') + ' · ' + esc(timeAgo(item.createdAt)) + (item.close ? ' · Близкие друзья' : '') + '</span>' +
+          '</span>' +
+        '</button>' +
         '<button type="button" class="icon-btn plain story-close" data-act="close-story" aria-label="Закрыть">✕</button>' +
       '</div>' +
       '<div class="story-stage">' +
@@ -10429,6 +10431,11 @@
     if (act === 'open-notifications') { openNotifications(); return; }
     if (act === 'open-search') { openSearch(); return; }
     if (act === 'open-story') { openStoryViewer(id); return; }
+    if (act === 'story-open-user') {
+      closeStoryViewer();
+      if (id) openUser(id);
+      return;
+    }
     if (act === 'new-story') { openStoryCreate(); return; }
     if (act === 'close-story') { closeStoryViewer(); return; }
     if (act === 'story-prev') { prevStory(); return; }
