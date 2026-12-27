@@ -827,6 +827,86 @@ a.icon-btn {
   overflow-wrap: anywhere;
 }
 
+.comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.comment-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.comment-action svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.comment-action.liked {
+  color: var(--gold);
+}
+
+.comment-reply {
+  margin-left: 16px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+
+.comment-reply.comment-depth-2 {
+  margin-left: 32px;
+}
+
+.comment-reply-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-soft);
+}
+
+.comment-reply-quote-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.comment-reply-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-reply-snippet {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-reply-cancel {
+  flex: none;
+}
+
 .comment-input-row {
   display: flex;
   align-items: center;

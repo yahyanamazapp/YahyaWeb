@@ -20,6 +20,8 @@
   var REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   var POLL_MARK = '\n[[poll]]';
   var POLL_VOTE_PREFIX = '[[pollvote]]';
+  var COMMENT_LIKE_PREFIX = '[[clike]]';
+  var COMMENT_REPLY_PREFIX = '[[reply]]';
   var STORY_PREFIX = '[[story]]';
   var STORY_TTL_MS = 24 * 60 * 60 * 1000;
   var STORY_DURATION_MS = 5000;
@@ -94,6 +96,7 @@
   var mentionCache = {};
   var searchTimer = null;
   var pollBusy = false;
+  var commentLikeBusy = {};
   var storyTimer = null;
   var storyDeadline = 0;
   var storyRemaining = STORY_DURATION_MS;
@@ -140,6 +143,7 @@
     chatsPromise: null,
     groupsPromise: null,
     commentsOpen: {},
+    commentReply: {},
     comments: {},
     follows: {},
     followers: {},
@@ -802,7 +806,9 @@
     state.groupsPromise = null;
     storyReplyBusy = false;
     state.commentsOpen = {};
+    state.commentReply = {};
     state.comments = {};
+    commentLikeBusy = {};
     state.people = [];
     state.peopleQuery = '';
     state.peopleBusy = false;
@@ -2205,25 +2211,31 @@
     var comments = state.comments[post.id] || [];
     var commentsHtml = '';
     if (commentsOpen) {
-      commentsHtml = '<div class="post-comments">';
-      for (var i = 0; i < comments.length; i++) {
-        var c = comments[i];
-        commentsHtml += '<div class="comment-row">' +
-          '<div class="comment-head">' +
-            '<span class="comment-name">' + esc(c.author.name || c.author.nick) + '</span>' +
-            '<span class="comment-time">' + esc(timeAgo(c.createdAt)) + '</span>' +
-            ((c.authorId === me.id || mine || isStaff())
-              ? '<button type="button" class="link-btn small" data-act="delete-comment" data-id="' + esc(c.id) + '" data-post="' + esc(post.id) + '">Убрать</button>'
-              : '') +
-          '</div>' +
-          '<div class="comment-text">' + linkifyMentions(c.text) + '</div>' +
-        '</div>';
+      var replyTarget = null;
+      if (state.commentReply && state.commentReply[post.id]) {
+        var replyId = state.commentReply[post.id].commentId;
+        for (var ri = 0; ri < comments.length; ri++) {
+          if (comments[ri].id === replyId) { replyTarget = comments[ri]; break; }
+        }
+        if (!replyTarget) delete state.commentReply[post.id];
       }
-      if (!comments.length) commentsHtml += '<p class="hint">Комментариев пока нет.</p>';
-      commentsHtml += '<div class="comment-input-row">' +
-        '<input class="social-input comment-input" id="commentInput-' + esc(post.id) + '" data-post="' + esc(post.id) + '" type="text" placeholder="Комментарий…" maxlength="1000">' +
-        '<button type="button" class="btn gold small" data-act="send-comment" data-id="' + esc(post.id) + '">Отправить</button>' +
-      '</div></div>';
+      commentsHtml = '<div class="post-comments">' +
+        commentsThreadHtml(post, comments, mine) +
+        (!comments.length ? '<p class="hint">Комментариев пока нет.</p>' : '') +
+        (replyTarget
+          ? '<div class="comment-reply-quote">' +
+              '<div class="comment-reply-quote-text">' +
+                '<span class="comment-reply-label">Ответ для ' + esc(replyTarget.author.name || replyTarget.author.nick || 'пользователя') + '</span>' +
+                '<span class="comment-reply-snippet">' + esc(previewText(replyTarget.text, 120)) + '</span>' +
+              '</div>' +
+              '<button type="button" class="icon-btn plain comment-reply-cancel" data-act="cancel-comment-reply" data-post="' + esc(post.id) + '" aria-label="Отменить ответ">✕</button>' +
+            '</div>'
+          : '') +
+        '<div class="comment-input-row">' +
+          '<input class="social-input comment-input" id="commentInput-' + esc(post.id) + '" data-post="' + esc(post.id) + '" type="text" placeholder="' + (replyTarget ? esc('Ответить ' + (replyTarget.author.name || replyTarget.author.nick || 'пользователю') + '…') : 'Комментарий…') + '" maxlength="1000">' +
+          '<button type="button" class="btn gold small" data-act="send-comment" data-id="' + esc(post.id) + '">' + (replyTarget ? 'Ответить' : 'Отправить') + '</button>' +
+        '</div>' +
+      '</div>';
     }
     var contentHtml = '';
     var pollContent = pollHtml(post);
@@ -2276,6 +2288,61 @@
       '</div>' +
       commentsHtml +
     '</article>';
+  }
+
+  function commentRowHtml(post, c, depth, postMine) {
+    var level = Math.min(depth || 0, 2);
+    var likeIds = c.likeIds || [];
+    var liked = likeIds.indexOf(me.id) !== -1;
+    var name = c.author.name || c.author.nick || 'Пользователь';
+    var canDelete = c.authorId === me.id || postMine || isStaff();
+    return '<div class="comment-row' + (level ? ' comment-reply comment-depth-' + level : '') + '" data-comment="' + esc(c.id) + '">' +
+      '<div class="comment-head">' +
+        '<span class="comment-name">' + esc(name) + '</span>' +
+        '<span class="comment-time">' + esc(timeAgo(c.createdAt)) + '</span>' +
+        (canDelete ? '<button type="button" class="link-btn small" data-act="delete-comment" data-id="' + esc(c.id) + '" data-post="' + esc(post.id) + '">Убрать</button>' : '') +
+      '</div>' +
+      '<div class="comment-text">' + linkifyMentions(c.text) + '</div>' +
+      '<div class="comment-actions">' +
+        '<button type="button" class="comment-action comment-like-btn' + (liked ? ' liked' : '') + '" data-act="like-comment" data-id="' + esc(c.id) + '" data-post="' + esc(post.id) + '" aria-label="' + (liked ? 'Убрать отметку' : 'Нравится') + '">' + (liked ? ICON.heartFilled : ICON.heart) + '<span>' + likeIds.length + '</span></button>' +
+        '<button type="button" class="comment-action comment-reply-btn" data-act="reply-comment" data-id="' + esc(c.id) + '" data-post="' + esc(post.id) + '">Ответить</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function commentsThreadHtml(post, comments, postMine) {
+    if (!comments.length) return '';
+    var byId = {};
+    var children = {};
+    var roots = [];
+    comments.forEach(function (c) {
+      if (c && c.id) byId[c.id] = c;
+    });
+    comments.forEach(function (c) {
+      if (!c || !c.id) return;
+      var parent = c.replyTo && byId[c.replyTo];
+      if (parent && parent.id !== c.id) {
+        if (!children[parent.id]) children[parent.id] = [];
+        children[parent.id].push(c);
+      } else {
+        roots.push(c);
+      }
+    });
+    var cmp = function (a, b) {
+      return (new Date(a.createdAt).getTime() || 0) - (new Date(b.createdAt).getTime() || 0);
+    };
+    var visited = {};
+    var html = '';
+    var walk = function (c, depth) {
+      if (!c || visited[c.id]) return;
+      visited[c.id] = true;
+      html += commentRowHtml(post, c, depth, postMine);
+      var kids = (children[c.id] || []).slice().sort(cmp);
+      for (var i = 0; i < kids.length; i++) walk(kids[i], Math.min(depth + 1, 2));
+    };
+    roots.slice().sort(cmp).forEach(function (c) { walk(c, 0); });
+    comments.forEach(function (c) { if (c && !visited[c.id]) walk(c, 0); });
+    return html;
   }
 
   function renderPeople(root) {
@@ -2891,6 +2958,7 @@
     var voteByUser = {};
     (comments || []).forEach(function (c) {
       if (!c) return;
+      if (parseCommentLikeMarker(c.text)) return;
       var voteIdx = parsePollVote(c.text);
       if (voteIdx === null) { commentCount++; return; }
       if (!parsedPost.poll || voteIdx >= pollVotes.length) return;
@@ -2953,6 +3021,30 @@
     if (!/^\d+$/.test(rest)) return null;
     var idx = Number(rest);
     return idx >= 0 && idx <= 3 ? idx : null;
+  }
+
+  function isCommentUuid(value) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
+  }
+
+  function parseCommentLikeMarker(text) {
+    var s = String(text || '');
+    if (s.indexOf(COMMENT_LIKE_PREFIX) !== 0) return null;
+    var id = s.slice(COMMENT_LIKE_PREFIX.length).trim();
+    return isCommentUuid(id) ? id : null;
+  }
+
+  function parseCommentText(raw) {
+    var s = String(raw == null ? '' : raw);
+    if (s.indexOf(COMMENT_REPLY_PREFIX) === 0) {
+      var rest = s.slice(COMMENT_REPLY_PREFIX.length);
+      var sep = rest.indexOf('|');
+      if (sep > 0) {
+        var parentId = rest.slice(0, sep).trim();
+        if (isCommentUuid(parentId)) return { text: rest.slice(sep + 1), replyTo: parentId };
+      }
+    }
+    return { text: s, replyTo: null };
   }
 
   function parsePollContent(text) {
@@ -3150,6 +3242,7 @@
   function toggleComments(postId) {
     if (state.commentsOpen[postId]) {
       state.commentsOpen[postId] = false;
+      if (state.commentReply) delete state.commentReply[postId];
       render();
       return;
     }
@@ -3160,52 +3253,98 @@
   }
 
   function loadComments(postId) {
-    sb.from('social_comments')
-      .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, avatar_url)')
-      .not('text', 'like', POLL_VOTE_PREFIX + '%')
-      .eq('post_id', postId)
-      .order('created_at', { ascending: true })
-      .limit(100)
-      .then(function (res) {
-        if (res.error) { toast('Не удалось загрузить комментарии'); return; }
-        var rows = (res.data || []).filter(function (row) {
-          return parsePollVote(row.text) === null;
-        }).map(function (row) {
-          var p = row.social_profiles || {};
-          return {
-            id: row.id,
-            postId: row.post_id,
-            authorId: row.author_id,
-            text: row.text,
-            createdAt: row.created_at,
-            author: { nick: p.nick || '', name: p.name || '', avatar_url: p.avatar_url || '' }
-          };
-        });
-        state.comments[postId] = rows;
-        eachPost(postId, function (p) { p.commentsCount = rows.length; });
-        render();
-      }).catch(function () {});
+    Promise.all([
+      sb.from('social_comments')
+        .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, avatar_url)')
+        .not('text', 'like', POLL_VOTE_PREFIX + '%')
+        .not('text', 'like', COMMENT_LIKE_PREFIX + '%')
+        .eq('post_id', postId)
+        .order('created_at', { ascending: true })
+        .limit(100),
+      sb.from('social_comments')
+        .select('id, author_id, text')
+        .like('text', COMMENT_LIKE_PREFIX + '%')
+        .eq('post_id', postId)
+        .limit(500)
+    ]).then(function (out) {
+      var res = out[0] || {};
+      var likesRes = out[1] || {};
+      if (res.error) { toast('Не удалось загрузить комментарии'); return; }
+      var rows = (res.data || []).filter(function (row) {
+        return parsePollVote(row.text) === null && !parseCommentLikeMarker(row.text);
+      }).map(function (row) {
+        var p = row.social_profiles || {};
+        var parsed = parseCommentText(row.text);
+        return {
+          id: row.id,
+          postId: row.post_id,
+          authorId: row.author_id,
+          text: parsed.text,
+          replyTo: parsed.replyTo,
+          createdAt: row.created_at,
+          likeIds: [],
+          author: { nick: p.nick || '', name: p.name || '', avatar_url: p.avatar_url || '' }
+        };
+      });
+      var byId = {};
+      rows.forEach(function (c) { byId[c.id] = c; });
+      var likeSeen = {};
+      ((!likesRes.error && likesRes.data) || []).forEach(function (row) {
+        if (!row) return;
+        var targetId = parseCommentLikeMarker(row.text);
+        var target = targetId ? byId[targetId] : null;
+        if (!target) return;
+        var key = targetId + ':' + row.author_id;
+        if (likeSeen[key]) return;
+        likeSeen[key] = true;
+        target.likeIds.push(row.author_id);
+      });
+      state.comments[postId] = rows;
+      eachPost(postId, function (p) { p.commentsCount = rows.length; });
+      render();
+    }).catch(function () {});
   }
 
   function sendComment(postId) {
     var input = $('commentInput-' + postId);
     var text = input ? input.value.trim() : '';
     if (!text) return;
+    var list = state.comments[postId] || [];
+    var reply = state.commentReply && state.commentReply[postId];
+    var parent = null;
+    if (reply) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === reply.commentId) { parent = list[i]; break; }
+      }
+      if (!parent) {
+        delete state.commentReply[postId];
+        reply = null;
+      }
+    }
+    var rowText = text.slice(0, 1000);
+    if (parent) {
+      var prefix = COMMENT_REPLY_PREFIX + parent.id + '|';
+      rowText = prefix + text.slice(0, Math.max(1, 1000 - prefix.length));
+    }
     sb.from('social_comments')
-      .insert({ post_id: postId, author_id: me.id, text: text.slice(0, 1000) })
+      .insert({ post_id: postId, author_id: me.id, text: rowText })
       .select('id, post_id, author_id, text, created_at')
       .single()
       .then(function (res) {
         if (res.error) { toast('Не удалось отправить комментарий'); return; }
         var row = res.data;
+        var parsed = parseCommentText(row.text);
         state.comments[postId] = (state.comments[postId] || []).concat([{
           id: row.id,
           postId: postId,
           authorId: row.author_id,
-          text: row.text,
+          text: parsed.text,
+          replyTo: parsed.replyTo,
           createdAt: row.created_at,
+          likeIds: [],
           author: { nick: me.nick, name: me.name, avatar_url: me.avatar_url || '' }
         }]);
+        if (state.commentReply) delete state.commentReply[postId];
         var count = state.comments[postId].length;
         eachPost(postId, function (p) { p.commentsCount = count; });
         render();
@@ -3216,10 +3355,72 @@
     sb.from('social_comments').delete().eq('id', commentId).then(function (res) {
       if (res.error) { toast('Не удалось убрать комментарий'); return; }
       state.comments[postId] = (state.comments[postId] || []).filter(function (c) { return c.id !== commentId; });
+      if (state.commentReply && state.commentReply[postId] && state.commentReply[postId].commentId === commentId) {
+        delete state.commentReply[postId];
+      }
       var count = state.comments[postId].length;
       eachPost(postId, function (p) { p.commentsCount = count; });
       render();
     }).catch(function () {});
+  }
+
+  function toggleCommentLike(postId, commentId) {
+    if (!me || !postId || !commentId) return;
+    var list = state.comments[postId] || [];
+    var target = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === commentId) { target = list[i]; break; }
+    }
+    if (!target) return;
+    var busyKey = postId + ':' + commentId;
+    if (commentLikeBusy[busyKey]) return;
+    commentLikeBusy[busyKey] = true;
+    var prev = (target.likeIds || []).slice();
+    var liked = prev.indexOf(me.id) !== -1;
+    target.likeIds = liked ? prev.filter(function (x) { return x !== me.id; }) : prev.concat([me.id]);
+    render();
+    var marker = COMMENT_LIKE_PREFIX + commentId;
+    var req;
+    if (liked) {
+      req = sb.from('social_comments').delete().eq('post_id', postId).eq('author_id', me.id).eq('text', marker);
+    } else {
+      req = sb.from('social_comments').insert({ post_id: postId, author_id: me.id, text: marker });
+    }
+    req.then(function (res) {
+      commentLikeBusy[busyKey] = false;
+      if (res && res.error) {
+        target.likeIds = prev;
+        render();
+        toast('Не удалось поставить отметку');
+      }
+    }).catch(function () {
+      commentLikeBusy[busyKey] = false;
+      target.likeIds = prev;
+      render();
+      toast('Нет связи с сервером');
+    });
+  }
+
+  function startCommentReply(postId, commentId) {
+    if (!me || !postId || !commentId) return;
+    var list = state.comments[postId] || [];
+    var target = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === commentId) { target = list[i]; break; }
+    }
+    if (!target) return;
+    if (!state.commentReply) state.commentReply = {};
+    state.commentReply[postId] = { commentId: target.id };
+    render();
+    var input = $('commentInput-' + postId);
+    if (input) {
+      try { input.focus(); } catch (e) {}
+    }
+  }
+
+  function cancelCommentReply(postId) {
+    if (state.commentReply) delete state.commentReply[postId];
+    render();
   }
 
   function loadProfilePosts() {
@@ -7745,6 +7946,7 @@
         (p.social_comments || []).forEach(function (c) {
           if (!c || c.author_id === uid) return;
           if (parsePollVote(c.text) !== null) return;
+          if (parseCommentLikeMarker(c.text)) return;
           actorIds[c.author_id] = true;
           events.push({ id: 'comment:' + c.id, kind: 'comment', createdAt: c.created_at, actorId: c.author_id, postId: p.id, read: false });
         });
@@ -8513,6 +8715,9 @@
     if (act === 'comments') { toggleComments(id); return; }
     if (act === 'send-comment') { sendComment(id); return; }
     if (act === 'delete-comment') { deleteComment(id, postId); return; }
+    if (act === 'like-comment') { toggleCommentLike(postId, id); return; }
+    if (act === 'reply-comment') { startCommentReply(postId, id); return; }
+    if (act === 'cancel-comment-reply') { cancelCommentReply(postId); return; }
     if (act === 'post-menu') { postMenu(id); return; }
     if (act === 'forward-post') { openForwardSheet(id); return; }
     if (act === 'forward-to') { sendForward(id); return; }
