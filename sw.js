@@ -1,9 +1,12 @@
-var CACHE_NAME = 'yahya-web-v83';
+var CACHE_NAME = 'yahya-web-v84';
 var PRECACHE = [
   './',
   './index.html',
   './social.html',
   './announcement-card.html',
+  './announce.html',
+  './announce.css',
+  './announce.js',
   './styles.css',
   './social.css',
   './app.js',
@@ -56,6 +59,7 @@ self.addEventListener('fetch', function (event) {
   if (request.mode === 'navigate') {
     var isSocial = url.pathname.indexOf('social') !== -1;
     var fallback = isSocial ? './social.html' : './index.html';
+    if (!isSocial && url.pathname.indexOf('announce.html') !== -1) fallback = './announce.html';
     event.respondWith(
       fetch(request, { cache: 'no-store' }).then(function (response) {
         var copy = response.clone();
