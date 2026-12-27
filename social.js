@@ -17,6 +17,8 @@
   var FORWARD_PREFIX = '[[forward]]';
   var PHOTO_PREFIX = '[[photo]]';
   var EDIT_PREFIX = '[[edit]]';
+  var PIN_MSG_PREFIX = '[[pinmsg]]';
+  var UNPIN_MSG_PREFIX = '[[unpinmsg]]';
   var EDITED_MARK = '[[edited]]';
   var PIN_COMMENT_PREFIX = '[[pinpost]]';
   var REACTION_PREFIX = '[[reaction]]';
@@ -41,6 +43,8 @@
   var MESSAGE_REPLY_MARK = '\n[[replymsg]]';
   var PHOTO_MARK = '\n[[photos]]';
   var MAX_PHOTOS = 4;
+  var MAX_CHAT_PHOTOS = 4;
+  var CHAT_DRAFTS_KEY = 'yahyaSocialChatDrafts';
   var DM_FOLLOWING_MARK = '\n[[dm:following]]';
   var STORY_CLOSE_MARK = '\n[[close:';
   var CLOSE_FRIENDS_KEY = 'yahyaSocialCloseFriends';
@@ -76,6 +80,7 @@
     edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m13.8 8.2 2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
     flag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V4.5M6 5h9.5l-1.8 3.4 1.8 3.4H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 1 0-5.7l2.3-2.3a4 4 0 0 1 5.7 5.7l-1.2 1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 10a4 4 0 0 1 0 5.7l-2.3 2.3a4 4 0 0 1-5.7-5.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     telegram: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3.5 3 10.7l6 2.2 2.2 6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/><path d="m9 12.9 12-9.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.6a8 8 0 0 1-11.6 7.1L4 20l1.4-4.1A8 8 0 1 1 20 11.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.2 8.7c.7 2.8 2.6 4.7 5.4 5.4l1.2-1.4 1.8.9c-.3 1.6-1.6 2.1-3.1 1.8-2.9-.6-5.1-2.8-5.7-5.7-.3-1.5.2-2.8 1.8-3.1l.9 1.8Z" fill="currentColor"/></svg>',
@@ -130,6 +135,15 @@
   var chatLongPressUntil = 0;
   var chatUnreadDivider = null;
   var groupUnreadDivider = null;
+  var chatPinned = null;
+  var groupPinned = null;
+  var pinMessageBusy = false;
+  var chatSearchOpen = false;
+  var chatSearchQuery = '';
+  var chatSearchMatches = [];
+  var chatSearchIndex = -1;
+  var photoViewerUrls = [];
+  var photoViewerIndex = 0;
   var mentionTimer = null;
   var mentionSeq = 0;
   var mentionInputId = null;
@@ -3103,20 +3117,52 @@
     }
   }
 
-  function openPhotoViewer(url) {
-    if (!url) return;
+  function renderPhotoViewer() {
     var pv = $('photoViewer');
-    if (!pv) return;
-    pv.innerHTML = '<div class="photo-viewer-panel">' +
-      '<button type="button" class="icon-btn plain photo-viewer-close" data-act="close-photo" aria-label="Закрыть">✕</button>' +
-      '<img class="photo-viewer-img" src="' + esc(url) + '" alt="Фото">' +
-    '</div>';
+    if (!pv || !photoViewerUrls.length) return;
+    var url = photoViewerUrls[photoViewerIndex];
+    var total = photoViewerUrls.length;
+    var html = '<div class="photo-viewer-panel">' +
+      '<button type="button" class="icon-btn plain photo-viewer-close" data-act="close-photo" aria-label="Закрыть">✕</button>';
+    if (total > 1) {
+      html += '<button type="button" class="icon-btn plain photo-viewer-nav photo-viewer-prev" data-act="photo-prev" aria-label="Предыдущее фото"' + (photoViewerIndex <= 0 ? ' disabled' : '') + '>‹</button>' +
+        '<button type="button" class="icon-btn plain photo-viewer-nav photo-viewer-next" data-act="photo-next" aria-label="Следующее фото"' + (photoViewerIndex >= total - 1 ? ' disabled' : '') + '>›</button>' +
+        '<span class="photo-viewer-count">' + (photoViewerIndex + 1) + ' / ' + total + '</span>';
+    }
+    html += '<img class="photo-viewer-img" src="' + esc(url) + '" alt="Фото"></div>';
+    pv.innerHTML = html;
     pv.hidden = false;
     document.body.classList.add('photo-open');
   }
 
+  function openPhotoViewer(url, gallery, index) {
+    var list = [];
+    if (Array.isArray(gallery)) {
+      for (var i = 0; i < gallery.length; i++) {
+        if (gallery[i] && /^https?:\/\//i.test(gallery[i])) list.push(gallery[i]);
+      }
+    }
+    if (!list.length && url) list = [url];
+    if (!list.length) return;
+    var idx = Number(index);
+    if (!isFinite(idx) || idx < 0 || idx >= list.length) idx = 0;
+    photoViewerUrls = list;
+    photoViewerIndex = idx;
+    renderPhotoViewer();
+  }
+
+  function stepPhotoViewer(delta) {
+    if (photoViewerUrls.length < 2) return;
+    var next = photoViewerIndex + delta;
+    if (next < 0 || next >= photoViewerUrls.length) return;
+    photoViewerIndex = next;
+    renderPhotoViewer();
+  }
+
   function closePhotoViewer() {
     var pv = $('photoViewer');
+    photoViewerUrls = [];
+    photoViewerIndex = 0;
     if (!pv || pv.hidden) return;
     pv.hidden = true;
     pv.innerHTML = '';
@@ -4195,25 +4241,33 @@
     }
     var allowed = dmAllowed(o);
     var muted = isChatMuted(state.activeChatId);
+    var draft = state.activeChatId ? getChatDraft(false, state.activeChatId) : '';
+    var hasPinned = !!currentPinned();
     root.innerHTML =
-      '<div class="chat-head">' +
-        '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
-        '<button type="button" class="chat-peer" data-act="open-user" data-id="' + esc(o.id) + '">' +
-          avatarHtml(o, 'sm') +
-          '<span class="chat-peer-text">' +
-            '<span class="chat-peer-name">' + esc(o.name || o.nick || 'Пользователь') + '</span>' +
-            '<span class="chat-peer-nick">@' + esc(o.nick || '') + '</span>' +
-          '</span>' +
-        '</button>' +
-        '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-chat" data-id="' + esc(state.activeChatId) + '" aria-label="' + (muted ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (muted ? ICON.bellOff : ICON.bell) + '</button>' +
-        '<button type="button" class="icon-btn plain" data-act="user-menu" data-id="' + esc(o.id) + '" aria-label="Действия">⋯</button>' +
+      '<div class="chat-top">' +
+        '<div class="chat-head">' +
+          '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
+          '<button type="button" class="chat-peer" data-act="open-user" data-id="' + esc(o.id) + '">' +
+            avatarHtml(o, 'sm') +
+            '<span class="chat-peer-text">' +
+              '<span class="chat-peer-name">' + esc(o.name || o.nick || 'Пользователь') + '</span>' +
+              '<span class="chat-peer-nick">@' + esc(o.nick || '') + '</span>' +
+            '</span>' +
+          '</button>' +
+          '<button type="button" class="icon-btn plain chat-search-btn' + (chatSearchOpen ? ' active' : '') + '" data-act="chat-search-toggle" aria-label="Поиск по сообщениям">' + ICON.search + '</button>' +
+          '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-chat" data-id="' + esc(state.activeChatId) + '" aria-label="' + (muted ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (muted ? ICON.bellOff : ICON.bell) + '</button>' +
+          '<button type="button" class="icon-btn plain" data-act="user-menu" data-id="' + esc(o.id) + '" aria-label="Действия">⋯</button>' +
+        '</div>' +
+        chatSearchBarHtml() +
+        '<div class="chat-pinned-bar" id="chatPinnedBar"' + (hasPinned ? '' : ' hidden') + '>' + pinnedBarHtml() + '</div>' +
       '</div>' +
       '<div class="chat-messages" id="chatMessages">' + chatMessagesHtml() + '</div>' +
       '<div class="chat-composer">' +
         chatReplyBarHtml() +
+        '<div class="chat-draft-note" id="chatDraftNote"' + (draft ? '' : ' hidden') + '>Черновик</div>' +
         '<div class="chat-composer-row">' +
           (allowed
-            ? '<input class="social-input chat-input" id="chatInput" type="text" placeholder="Сообщение…" maxlength="4000" autocomplete="off"' + (state.voiceRecording ? ' hidden' : '') + '>' +
+            ? '<input class="social-input chat-input" id="chatInput" type="text" placeholder="Сообщение…" maxlength="4000" autocomplete="off" value="' + esc(draft) + '"' + (state.voiceRecording ? ' hidden' : '') + '>' +
               '<div class="chat-recording" id="chatRecording"' + (state.voiceRecording ? '' : ' hidden') + '>' +
                 '<span class="chat-rec-dot"></span>' +
                 '<span class="chat-rec-label">Голосовое сообщение…</span>' +
@@ -4255,7 +4309,7 @@
           '</div>';
         bubbleExtra = ' voice-bubble';
       } else if (photo) {
-        content = quoteHtml + chatPhotoHtml(photo.url);
+        content = quoteHtml + chatPhotoHtml(photo.urls);
         bubbleExtra = ' photo-bubble';
       } else if (forward) {
         content = quoteHtml + forwardMessageHtml(forward);
@@ -4308,23 +4362,25 @@
   function renderChatMessages() {
     var el = $('chatMessages');
     if (el) el.innerHTML = chatMessagesHtml();
+    if (chatSearchOpen) refreshChatSearch();
   }
 
   function focusChatMessage(messageId) {
-    if (!messageId) return;
+    if (!messageId) return false;
     var box = $('chatMessages');
-    if (!box) return;
+    if (!box) return false;
     var nodes = box.querySelectorAll('[data-msg]');
     var target = null;
     for (var i = 0; i < nodes.length; i++) {
       if (nodes[i].getAttribute('data-msg') === messageId) { target = nodes[i]; break; }
     }
-    if (!target) return;
+    if (!target) return false;
     var bubble = target.classList.contains('bubble') ? target : (target.closest ? target.closest('.bubble') : null);
-    if (!bubble) return;
+    if (!bubble) return false;
     try { bubble.scrollIntoView({ block: 'center' }); } catch (e) { try { bubble.scrollIntoView(); } catch (e2) {} }
     bubble.classList.add('msg-focus');
     setTimeout(function () { bubble.classList.remove('msg-focus'); }, 2200);
+    return true;
   }
 
   function isNearBottom() {
@@ -5325,6 +5381,7 @@
           (out[0].data || []).forEach(function (p) { profs[p.id] = p; });
           (out[1].data || []).forEach(function (m) {
             if (parseReactionMessage(m.text)) return;
+            if (parsePinMarker(m.text)) return;
             var ed = parseEditMessage(m.text);
             if (ed) {
               var map = editByConv[m.conversation_id] || (editByConv[m.conversation_id] = {});
@@ -5411,16 +5468,21 @@
       var msgs = [];
       var reactionRows = [];
       var editRows = [];
+      var pinRows = [];
       var ids = {};
       for (var r = 0; r < rows.length; r++) {
         var rx = parseReactionMessage(rows[r].text);
         if (rx) reactionRows.push({ row: rows[r], rx: rx });
         else {
-          var ed = parseEditMessage(rows[r].text);
-          if (ed) editRows.push({ row: rows[r], ed: ed });
+          var pinMarker = parsePinMarker(rows[r].text);
+          if (pinMarker) pinRows.push({ row: rows[r], pin: pinMarker });
           else {
-            msgs.push(rows[r]);
-            ids[rows[r].id] = true;
+            var ed = parseEditMessage(rows[r].text);
+            if (ed) editRows.push({ row: rows[r], ed: ed });
+            else {
+              msgs.push(rows[r]);
+              ids[rows[r].id] = true;
+            }
           }
         }
       }
@@ -5435,6 +5497,16 @@
           if (targetMsg) targetMsg.text = applyEditToMessageText(targetMsg.text, editRows[ei].ed.text);
         }
       }
+      var latestPin = latestPinMarker(pinRows);
+      var nextPinned = latestPin ? {
+        chatId: convId,
+        messageId: latestPin.messageId,
+        authorId: latestPin.authorId,
+        author: latestPin.author,
+        text: latestPin.text
+      } : null;
+      var pinnedChanged = JSON.stringify(nextPinned) !== JSON.stringify(chatPinned);
+      chatPinned = nextPinned;
       if (first && !focus) {
         var dividerId = '';
         if (!chatFocusAnchor) {
@@ -5468,11 +5540,13 @@
         state.messages = msgs;
         state.reactions = reactions;
         renderChatMessages();
+        updatePinnedBar();
         if (focus) focusChatMessage(focus.messageId);
         else if (first && chatUnreadDivider && chatUnreadDivider.chatId === convId) scrollToChatDivider(chatUnreadDivider.messageId);
         else if (first || near) scrollChatToBottom();
-      } else if (focus) {
-        focusChatMessage(focus.messageId);
+      } else {
+        if (pinnedChanged) updatePinnedBar();
+        if (focus) focusChatMessage(focus.messageId);
       }
       if (focus) {
         pendingChatFocus = null;
@@ -5559,6 +5633,7 @@
     if (payload === null) return null;
     if (parseReactionMessage(payload)) return null;
     if (parseEditMessage(payload)) return null;
+    if (parsePinMarker(payload)) return null;
     var prof = (row && row.social_profiles) || {};
     return {
       id: row.id,
@@ -5889,6 +5964,9 @@
     state.groupSending = false;
     groupUnreadDivider = null;
     chatUnreadDivider = null;
+    groupPinned = null;
+    chatPinned = null;
+    resetChatSearchState();
     state.voiceRecording = false;
     state.voiceSending = false;
     pendingGroupFocus = focus && focus.messageId ? { groupId: groupId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
@@ -5935,6 +6013,7 @@
     var ids = {};
     var reactionRows = [];
     var editRows = [];
+    var pinRows = [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
       if (!row || !row.text) continue;
@@ -5957,6 +6036,11 @@
       var ed = parseEditMessage(payload);
       if (ed) {
         editRows.push({ row: row, ed: ed });
+        continue;
+      }
+      var pinMarker = parsePinMarker(payload);
+      if (pinMarker) {
+        pinRows.push({ row: row, pin: pinMarker });
         continue;
       }
       var p = row.social_profiles || {};
@@ -6014,7 +6098,7 @@
       else if ((new Date(rr.row.created_at).getTime() || 0) >= (new Date(arr[found].createdAt).getTime() || 0)) arr[found] = entry;
     }
     var memberIds = computeGroupMemberIds(markerRows, creatorId);
-    return { messages: messages, reactions: reactions, memberIds: memberIds, memberCount: memberIds.length };
+    return { messages: messages, reactions: reactions, memberIds: memberIds, memberCount: memberIds.length, pinned: latestPinMarker(pinRows) };
   }
 
   function loadGroupMessages(first) {
@@ -6077,6 +6161,16 @@
       var rows = (res.data || []).slice();
       if (!anchorAt) rows.reverse();
       var parsed = parseGroupComments(rows, gid);
+      var latestPin = parsed.pinned;
+      var nextPinned = latestPin ? {
+        groupId: gid,
+        messageId: latestPin.messageId,
+        authorId: latestPin.authorId,
+        author: latestPin.author,
+        text: latestPin.text
+      } : null;
+      var pinnedChanged = JSON.stringify(nextPinned) !== JSON.stringify(groupPinned);
+      groupPinned = nextPinned;
       if (first && !focus) {
         var dividerId = '';
         if (!groupFocusAnchor) {
@@ -6101,11 +6195,13 @@
         state.groupMessages = parsed.messages;
         state.groupReactions = parsed.reactions;
         renderChatMessages();
+        updatePinnedBar();
         if (focus) focusChatMessage(focus.messageId);
         else if (first && groupUnreadDivider && groupUnreadDivider.groupId === gid) scrollToChatDivider(groupUnreadDivider.messageId);
         else if (first || near) scrollChatToBottom();
-      } else if (focus) {
-        focusChatMessage(focus.messageId);
+      } else {
+        if (pinnedChanged) updatePinnedBar();
+        if (focus) focusChatMessage(focus.messageId);
       }
       if (focus) {
         pendingGroupFocus = null;
@@ -6143,24 +6239,32 @@
       renderChats(root);
       return;
     }
+    var draft = getChatDraft(true, state.activeGroupId);
+    var hasPinned = !!currentPinned();
     root.innerHTML =
-      '<div class="chat-head group-chat-head">' +
-        '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
-        '<button type="button" class="chat-peer group-peer" data-act="open-group-members" data-id="' + esc(state.activeGroupId) + '" aria-label="Участники группы">' +
-          '<span class="avatar avatar-sm group-avatar" id="groupHeaderAvatar">' + esc(groupInitial(g.name)) + '</span>' +
-          '<span class="chat-peer-text">' +
-            '<span class="chat-peer-name" id="groupName">' + esc(g.name || 'Группа') + '</span>' +
-            '<span class="chat-peer-nick" id="groupMemberCount">' + (g.memberCount ? esc(membersWord(g.memberCount)) : '') + '</span>' +
-          '</span>' +
-        '</button>' +
-        '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-group" data-id="' + esc(state.activeGroupId) + '" aria-label="' + (isGroupMuted(state.activeGroupId) ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (isGroupMuted(state.activeGroupId) ? ICON.bellOff : ICON.bell) + '</button>' +
-        '<button type="button" class="btn small group-leave-btn" data-act="leave-group">Выйти</button>' +
+      '<div class="chat-top">' +
+        '<div class="chat-head group-chat-head">' +
+          '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
+          '<button type="button" class="chat-peer group-peer" data-act="open-group-members" data-id="' + esc(state.activeGroupId) + '" aria-label="Участники группы">' +
+            '<span class="avatar avatar-sm group-avatar" id="groupHeaderAvatar">' + esc(groupInitial(g.name)) + '</span>' +
+            '<span class="chat-peer-text">' +
+              '<span class="chat-peer-name" id="groupName">' + esc(g.name || 'Группа') + '</span>' +
+              '<span class="chat-peer-nick" id="groupMemberCount">' + (g.memberCount ? esc(membersWord(g.memberCount)) : '') + '</span>' +
+            '</span>' +
+          '</button>' +
+          '<button type="button" class="icon-btn plain chat-search-btn' + (chatSearchOpen ? ' active' : '') + '" data-act="chat-search-toggle" aria-label="Поиск по сообщениям">' + ICON.search + '</button>' +
+          '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-group" data-id="' + esc(state.activeGroupId) + '" aria-label="' + (isGroupMuted(state.activeGroupId) ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (isGroupMuted(state.activeGroupId) ? ICON.bellOff : ICON.bell) + '</button>' +
+          '<button type="button" class="btn small group-leave-btn" data-act="leave-group">Выйти</button>' +
+        '</div>' +
+        chatSearchBarHtml() +
+        '<div class="chat-pinned-bar" id="chatPinnedBar"' + (hasPinned ? '' : ' hidden') + '>' + pinnedBarHtml() + '</div>' +
       '</div>' +
       '<div class="chat-messages" id="chatMessages">' + chatMessagesHtml() + '</div>' +
       '<div class="chat-composer">' +
         chatReplyBarHtml() +
+        '<div class="chat-draft-note" id="chatDraftNote"' + (draft ? '' : ' hidden') + '>Черновик</div>' +
         '<div class="chat-composer-row">' +
-          '<input class="social-input chat-input" id="chatInput" type="text" placeholder="Сообщение…" maxlength="' + GROUP_TEXT_MAX + '" autocomplete="off"' + (state.voiceRecording ? ' hidden' : '') + '>' +
+          '<input class="social-input chat-input" id="chatInput" type="text" placeholder="Сообщение…" maxlength="' + GROUP_TEXT_MAX + '" autocomplete="off" value="' + esc(draft) + '"' + (state.voiceRecording ? ' hidden' : '') + '>' +
           '<div class="chat-recording" id="chatRecording"' + (state.voiceRecording ? '' : ' hidden') + '>' +
             '<span class="chat-rec-dot"></span>' +
             '<span class="chat-rec-label">Голосовое сообщение…</span>' +
@@ -6200,7 +6304,7 @@
           '</div>';
         bubbleExtra = ' voice-bubble';
       } else if (photo) {
-        content = quoteHtml + chatPhotoHtml(photo.url);
+        content = quoteHtml + chatPhotoHtml(photo.urls);
         bubbleExtra = ' photo-bubble';
       } else if (forward) {
         content = quoteHtml + forwardMessageHtml(forward);
@@ -6257,6 +6361,7 @@
         }
         if (state.view !== 'group' || state.activeGroupId !== gid) return;
         if (input) input.value = '';
+        clearChatDraft(true, gid);
         if (reply) clearChatReply(reply);
         loadGroupMessages(false);
         scrollChatToBottom();
@@ -7216,7 +7321,7 @@
     });
   }
 
-  function onFilePicked(file) {
+  function onFilePicked(file, files) {
     var target = state.pickTarget;
     state.pickTarget = null;
     if (!target) {
@@ -7227,7 +7332,7 @@
       return;
     }
     if (target === 'chat-photo') {
-      sendChatPhoto(file);
+      sendChatPhotos(files && files.length ? files : [file]);
       return;
     }
     if (target === 'avatar') {
@@ -8664,6 +8769,7 @@
       var m = list[i];
       if (parseReactionMessage(m.text)) continue;
       if (parseEditMessage(m.text)) continue;
+      if (parsePinMarker(m.text)) continue;
       var prof = m.social_profiles || {};
       html += '<div class="card admin-row">' +
         '<div class="admin-row-head">' +
@@ -8811,6 +8917,9 @@
         state.reactions = {};
         chatUnreadDivider = null;
         groupUnreadDivider = null;
+        chatPinned = null;
+        groupPinned = null;
+        resetChatSearchState();
         pendingChatFocus = null;
         chatFocusAnchor = null;
         pendingGroupFocus = null;
@@ -8841,6 +8950,9 @@
     state.reactions = {};
     chatUnreadDivider = null;
     groupUnreadDivider = null;
+    chatPinned = null;
+    groupPinned = null;
+    resetChatSearchState();
     pendingChatFocus = focus && focus.messageId ? { convId: c.id, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
     chatFocusAnchor = focus && focus.createdAt ? { convId: c.id, createdAt: focus.createdAt } : null;
     pendingGroupFocus = null;
@@ -8874,6 +8986,9 @@
         state.reactions = {};
         chatUnreadDivider = null;
         groupUnreadDivider = null;
+        chatPinned = null;
+        groupPinned = null;
+        resetChatSearchState();
         pendingChatFocus = focus && focus.messageId ? { convId: convId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
         chatFocusAnchor = focus && focus.createdAt ? { convId: convId, createdAt: focus.createdAt } : null;
         pendingGroupFocus = null;
@@ -8908,9 +9023,16 @@
   function parsePhotoMessage(text) {
     var s = String(text || '');
     if (s.indexOf(PHOTO_PREFIX) !== 0) return null;
-    var url = s.slice(PHOTO_PREFIX.length).trim();
-    if (!/^https?:\/\//i.test(url)) return null;
-    return { url: url };
+    var rest = s.slice(PHOTO_PREFIX.length).trim();
+    if (!rest) return null;
+    var parts = rest.split('|');
+    var urls = [];
+    for (var i = 0; i < parts.length && urls.length < MAX_CHAT_PHOTOS; i++) {
+      var url = String(parts[i] || '').trim();
+      if (/^https?:\/\//i.test(url)) urls.push(url);
+    }
+    if (!urls.length) return null;
+    return { urls: urls, url: urls[0] };
   }
 
   function parseEditMessage(text) {
@@ -9631,10 +9753,24 @@
     '</div>';
   }
 
-  function chatPhotoHtml(url) {
-    return '<div class="chat-photo-wrap" data-act="open-photo" data-url="' + esc(url) + '" role="button" tabindex="0" aria-label="Открыть фото">' +
-      '<img class="chat-photo-img" src="' + esc(url) + '" alt="Фото" loading="lazy">' +
-    '</div>';
+  function chatPhotoHtml(urls) {
+    var list = Array.isArray(urls) ? urls.slice(0, MAX_CHAT_PHOTOS) : [urls];
+    list = list.filter(function (u) { return typeof u === 'string' && /^https?:\/\//i.test(u); });
+    if (!list.length) return '';
+    if (list.length === 1) {
+      return '<div class="chat-photo-wrap" data-act="open-photo" data-url="' + esc(list[0]) + '" data-urls="' + esc(list[0]) + '" data-index="0" role="button" tabindex="0" aria-label="Открыть фото">' +
+        '<img class="chat-photo-img" src="' + esc(list[0]) + '" alt="Фото" loading="lazy">' +
+      '</div>';
+    }
+    var joined = list.join('|');
+    var html = '<div class="chat-photo-grid count-' + list.length + '">';
+    for (var i = 0; i < list.length; i++) {
+      html += '<div class="chat-photo-cell" data-act="open-photo" data-url="' + esc(list[i]) + '" data-urls="' + esc(joined) + '" data-index="' + i + '" role="button" tabindex="0" aria-label="Открыть фото ' + (i + 1) + '">' +
+        '<img src="' + esc(list[i]) + '" alt="Фото" loading="lazy">' +
+      '</div>';
+    }
+    html += '</div>';
+    return html;
   }
 
   function scrollToChatDivider(messageId) {
@@ -9646,12 +9782,452 @@
     window.scrollTo(0, Math.max(0, top));
   }
 
+  function readChatDrafts() {
+    try {
+      var map = JSON.parse(localStorage.getItem(CHAT_DRAFTS_KEY) || '{}');
+      return map && typeof map === 'object' ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function chatDraftKey(group, id) {
+    return (me ? me.id : 'anon') + ':' + (group ? 'g' : 'c') + ':' + id;
+  }
+
+  function getChatDraft(group, id) {
+    if (!id) return '';
+    var map = readChatDrafts();
+    var value = map[chatDraftKey(group, id)];
+    return typeof value === 'string' ? value : '';
+  }
+
+  function saveChatDraft(group, id, text) {
+    if (!me || !id) return;
+    var map = readChatDrafts();
+    var key = chatDraftKey(group, id);
+    var value = String(text == null ? '' : text);
+    if (!value.trim()) {
+      if (!map[key]) return;
+      delete map[key];
+    } else {
+      map[key] = value;
+    }
+    try { localStorage.setItem(CHAT_DRAFTS_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  function clearChatDraft(group, id) {
+    if (!id) return;
+    saveChatDraft(group, id, '');
+    var note = $('chatDraftNote');
+    if (note) note.hidden = true;
+  }
+
+  function parsePinMarker(text) {
+    var s = String(text || '');
+    if (s.indexOf(UNPIN_MSG_PREFIX) === 0) return { unpin: true };
+    if (s.indexOf(PIN_MSG_PREFIX) !== 0) return null;
+    try {
+      var d = JSON.parse(s.slice(PIN_MSG_PREFIX.length));
+      if (!d || typeof d !== 'object' || typeof d.i !== 'string' || !isCommentUuid(d.i)) return null;
+      return {
+        messageId: d.i,
+        authorId: typeof d.o === 'string' ? d.o.slice(0, 64) : '',
+        author: typeof d.a === 'string' ? d.a.slice(0, 60) : '',
+        text: typeof d.t === 'string' ? d.t.slice(0, 140) : ''
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function latestPinMarker(markers) {
+    if (!markers || !markers.length) return null;
+    var sorted = markers.slice().sort(function (a, b) {
+      return (new Date(a.row.created_at).getTime() || 0) - (new Date(b.row.created_at).getTime() || 0);
+    });
+    var latest = null;
+    for (var i = 0; i < sorted.length; i++) latest = sorted[i].pin;
+    if (!latest || latest.unpin) return null;
+    return latest;
+  }
+
+  function currentPinned() {
+    if (state.view === 'group') {
+      return groupPinned && groupPinned.groupId === state.activeGroupId ? groupPinned : null;
+    }
+    return chatPinned && chatPinned.chatId === state.activeChatId ? chatPinned : null;
+  }
+
+  function canManagePin(pin) {
+    if (!me || !pin) return false;
+    if (state.view !== 'group') return true;
+    var creatorId = state.activeGroup && state.activeGroup.creatorId ? state.activeGroup.creatorId : '';
+    return creatorId === me.id || pin.authorId === me.id;
+  }
+
+  function canPinMessage(messageId) {
+    if (!me || !messageId) return false;
+    if (!findChatMessageById(messageId)) return false;
+    if (state.view !== 'group') return true;
+    var creatorId = state.activeGroup && state.activeGroup.creatorId ? state.activeGroup.creatorId : '';
+    return creatorId === me.id || isOwnChatMessage(messageId);
+  }
+
+  function pinnedDisplayText(pin) {
+    if (!pin) return '';
+    var m = findChatMessageById(pin.messageId);
+    if (m) return messagePreview(m.text) || 'Сообщение';
+    return pin.text || 'Сообщение';
+  }
+
+  function pinnedBarHtml() {
+    var pin = currentPinned();
+    if (!pin) return '';
+    var author = pin.author || '';
+    var m = findChatMessageById(pin.messageId);
+    if (m) {
+      if (state.view === 'group') {
+        var s = m.sender || {};
+        author = m.senderId === me.id ? (me.name || me.nick || 'Вы') : (s.name || s.nick || author || 'Пользователь');
+      } else {
+        var other = state.chatOther || {};
+        author = m.sender_id === me.id ? (me.name || me.nick || 'Вы') : (other.name || other.nick || author || 'Пользователь');
+      }
+    }
+    var html = '<button type="button" class="chat-pinned-main" data-act="jump-to-pinned">' +
+      '<span class="chat-pinned-icon">' + ICON.pin + '</span>' +
+      '<span class="chat-pinned-text">' +
+        '<span class="chat-pinned-label">Закреплено' + (author ? ' · ' + esc(author) : '') + '</span>' +
+        '<span class="chat-pinned-snippet">' + esc(previewText(pinnedDisplayText(pin), 120)) + '</span>' +
+      '</span>' +
+    '</button>';
+    if (canManagePin(pin)) {
+      html += '<button type="button" class="icon-btn plain chat-pinned-close" data-act="unpin-message" aria-label="Открепить сообщение">✕</button>';
+    }
+    return html;
+  }
+
+  function updatePinnedBar() {
+    var bar = $('chatPinnedBar');
+    if (!bar) return;
+    var pin = currentPinned();
+    bar.innerHTML = pinnedBarHtml();
+    bar.hidden = !pin;
+  }
+
+  function chatPinSnapshot(messageId) {
+    var m = findChatMessageById(messageId);
+    if (!m || !me) return null;
+    var group = state.view === 'group';
+    var authorId = '';
+    var authorName = '';
+    if (group) {
+      authorId = m.senderId || '';
+      if (authorId === me.id) authorName = me.name || me.nick || 'Вы';
+      else {
+        var s = m.sender || {};
+        authorName = s.name || s.nick || 'Участник';
+      }
+    } else {
+      authorId = m.sender_id || '';
+      if (authorId === me.id) authorName = me.name || me.nick || 'Вы';
+      else {
+        var o = state.chatOther || {};
+        authorName = o.name || o.nick || 'Пользователь';
+      }
+    }
+    return {
+      i: messageId,
+      o: String(authorId || '').slice(0, 64),
+      a: String(authorName || '').slice(0, 60),
+      t: String(messagePreview(m.text) || 'Сообщение').replace(/\s+/g, ' ').trim().slice(0, 140)
+    };
+  }
+
+  function pinChatMessage(messageId) {
+    if (!me || !messageId || pinMessageBusy) return;
+    if (!canPinMessage(messageId)) { toast('Нельзя закрепить это сообщение'); return; }
+    var group = state.view === 'group';
+    var scopeId = group ? state.activeGroupId : state.activeChatId;
+    if (!scopeId) return;
+    var snap = chatPinSnapshot(messageId);
+    if (!snap) return;
+    pinMessageBusy = true;
+    var marker = PIN_MSG_PREFIX + JSON.stringify(snap);
+    var req = group
+      ? sb.from('social_comments').insert({ post_id: scopeId, author_id: me.id, text: GROUP_MSG_PREFIX + marker })
+      : sb.from('social_messages').insert({ conversation_id: scopeId, sender_id: me.id, text: marker });
+    req.then(function (res) {
+      pinMessageBusy = false;
+      if (res && res.error) { toast('Не удалось закрепить сообщение'); return; }
+      var nextPin = { messageId: snap.i, authorId: snap.o, author: snap.a, text: snap.t };
+      if (group) {
+        if (state.view === 'group' && state.activeGroupId === scopeId) {
+          nextPin.groupId = scopeId;
+          groupPinned = nextPin;
+          updatePinnedBar();
+          loadGroupMessages(false);
+        }
+      } else if (state.view === 'chat' && state.activeChatId === scopeId) {
+        nextPin.chatId = scopeId;
+        chatPinned = nextPin;
+        updatePinnedBar();
+        loadMessages(false);
+      }
+      closeSheet();
+      toast('Сообщение закреплено');
+    }).catch(function () {
+      pinMessageBusy = false;
+      toast('Нет связи с сервером');
+    });
+  }
+
+  function unpinChatMessage() {
+    if (!me || pinMessageBusy) return;
+    var group = state.view === 'group';
+    var scopeId = group ? state.activeGroupId : state.activeChatId;
+    if (!scopeId) return;
+    var pin = currentPinned();
+    if (pin && !canManagePin(pin)) { toast('Снять закрепление может создатель группы или автор сообщения'); return; }
+    pinMessageBusy = true;
+    var marker = group ? (GROUP_MSG_PREFIX + UNPIN_MSG_PREFIX) : UNPIN_MSG_PREFIX;
+    var req = group
+      ? sb.from('social_comments').insert({ post_id: scopeId, author_id: me.id, text: marker })
+      : sb.from('social_messages').insert({ conversation_id: scopeId, sender_id: me.id, text: marker });
+    req.then(function (res) {
+      pinMessageBusy = false;
+      if (res && res.error) { toast('Не удалось снять закрепление'); return; }
+      if (group) {
+        if (state.view === 'group' && state.activeGroupId === scopeId) {
+          groupPinned = null;
+          updatePinnedBar();
+          loadGroupMessages(false);
+        }
+      } else if (state.view === 'chat' && state.activeChatId === scopeId) {
+        chatPinned = null;
+        updatePinnedBar();
+        loadMessages(false);
+      }
+      closeSheet();
+      toast('Закрепление снято');
+    }).catch(function () {
+      pinMessageBusy = false;
+      toast('Нет связи с сервером');
+    });
+  }
+
+  function jumpToPinnedMessage() {
+    var pin = currentPinned();
+    if (!pin) return;
+    if (focusChatMessage(pin.messageId)) return;
+    if (state.view === 'group') {
+      var gid = state.activeGroupId;
+      if (!gid) return;
+      sb.from('social_comments')
+        .select('id, post_id, author_id, text, created_at, social_profiles!social_comments_author_id_fkey(nick, name, gender, avatar_url)')
+        .eq('id', pin.messageId)
+        .eq('post_id', gid)
+        .maybeSingle()
+        .then(function (res) {
+          if (!res || res.error || !res.data || state.view !== 'group' || state.activeGroupId !== gid) return;
+          var parsedRow = parseGroupComments([res.data], gid);
+          if (!parsedRow.messages || !parsedRow.messages.length) return;
+          var msg = parsedRow.messages[0];
+          var exists = false;
+          for (var i = 0; i < state.groupMessages.length; i++) {
+            if (state.groupMessages[i].id === msg.id) { exists = true; break; }
+          }
+          if (!exists) state.groupMessages.push(msg);
+          state.groupMessages.sort(function (a, b) {
+            return (new Date(a.createdAt).getTime() || 0) - (new Date(b.createdAt).getTime() || 0);
+          });
+          renderChatMessages();
+          focusChatMessage(msg.id);
+        }).catch(function () {});
+      return;
+    }
+    var cid = state.activeChatId;
+    if (!cid) return;
+    sb.from('social_messages')
+      .select('id, conversation_id, sender_id, text, created_at, read_at')
+      .eq('id', pin.messageId)
+      .eq('conversation_id', cid)
+      .maybeSingle()
+      .then(function (res) {
+        if (!res || res.error || !res.data || state.view !== 'chat' || state.activeChatId !== cid) return;
+        var row = res.data;
+        var exists = false;
+        for (var i = 0; i < state.messages.length; i++) {
+          if (state.messages[i].id === row.id) { exists = true; break; }
+        }
+        if (!exists) state.messages.push(row);
+        state.messages.sort(function (a, b) {
+          return (new Date(a.created_at).getTime() || 0) - (new Date(b.created_at).getTime() || 0);
+        });
+        renderChatMessages();
+        focusChatMessage(row.id);
+      }).catch(function () {});
+  }
+
+  function chatMessageSearchText(m) {
+    if (!m || !m.text) return '';
+    var parsed = parseChatText(m.text);
+    var body = parsed.text;
+    var parts = [];
+    if (parsed.reply) {
+      if (parsed.reply.author) parts.push(parsed.reply.author);
+      if (parsed.reply.text) parts.push(parsed.reply.text);
+    }
+    var voice = parseVoiceMessage(body);
+    var photo = voice ? null : parsePhotoMessage(body);
+    var forward = (voice || photo) ? null : parseForwardMessage(body);
+    if (voice) {
+      parts.push('голосовое сообщение ' + formatVoiceDuration(voice.duration));
+    } else if (photo) {
+      parts.push('фото');
+    } else if (forward) {
+      parts.push(forward.text || '');
+      if (forward.poll) {
+        parts.push(forward.poll.question || '');
+        if (forward.poll.options && forward.poll.options.length) parts.push(forward.poll.options.join(' '));
+      }
+    } else {
+      parts.push(body);
+    }
+    return parts.join(' ').replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function computeChatSearchMatches() {
+    var q = String(chatSearchQuery || '').trim().toLowerCase();
+    var list = state.view === 'group' ? state.groupMessages : state.messages;
+    var out = [];
+    if (!q) return out;
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m || !m.id) continue;
+      if (chatMessageSearchText(m).indexOf(q) !== -1) out.push(m.id);
+    }
+    return out;
+  }
+
+  function chatSearchCountText() {
+    if (!chatSearchOpen) return '';
+    if (!String(chatSearchQuery || '').trim()) return '';
+    if (!chatSearchMatches.length) return 'Ничего не найдено';
+    var pos = chatSearchIndex >= 0 ? chatSearchIndex + 1 : 0;
+    return pos + ' / ' + chatSearchMatches.length;
+  }
+
+  function updateChatSearchUi() {
+    var count = $('chatSearchCount');
+    if (count) count.textContent = chatSearchCountText();
+    var prev = document.querySelector('[data-act="chat-search-prev"]');
+    var next = document.querySelector('[data-act="chat-search-next"]');
+    var has = chatSearchMatches.length > 0;
+    if (prev) prev.disabled = !has;
+    if (next) next.disabled = !has;
+    var btn = document.querySelector('.chat-search-btn');
+    if (btn) btn.classList.toggle('active', !!chatSearchOpen);
+  }
+
+  function runChatSearch(jumpToLast) {
+    chatSearchMatches = computeChatSearchMatches();
+    if (!chatSearchMatches.length) {
+      chatSearchIndex = -1;
+    } else if (jumpToLast) {
+      chatSearchIndex = chatSearchMatches.length - 1;
+      focusChatMessage(chatSearchMatches[chatSearchIndex]);
+    } else if (chatSearchIndex < 0 || chatSearchIndex >= chatSearchMatches.length) {
+      chatSearchIndex = chatSearchMatches.length - 1;
+    }
+    updateChatSearchUi();
+  }
+
+  function refreshChatSearch() {
+    if (!chatSearchOpen) return;
+    var currentId = chatSearchIndex >= 0 && chatSearchMatches[chatSearchIndex] ? chatSearchMatches[chatSearchIndex] : '';
+    var matches = computeChatSearchMatches();
+    chatSearchMatches = matches;
+    if (!matches.length) {
+      chatSearchIndex = -1;
+    } else if (currentId && matches.indexOf(currentId) !== -1) {
+      chatSearchIndex = matches.indexOf(currentId);
+    } else {
+      chatSearchIndex = matches.length - 1;
+    }
+    updateChatSearchUi();
+  }
+
+  function stepChatSearch(delta) {
+    if (!chatSearchMatches.length) return;
+    var next = chatSearchIndex + delta;
+    if (next < 0) next = chatSearchMatches.length - 1;
+    if (next >= chatSearchMatches.length) next = 0;
+    chatSearchIndex = next;
+    focusChatMessage(chatSearchMatches[chatSearchIndex]);
+    updateChatSearchUi();
+  }
+
+  function resetChatSearchState() {
+    chatSearchOpen = false;
+    chatSearchQuery = '';
+    chatSearchMatches = [];
+    chatSearchIndex = -1;
+  }
+
+  function openChatSearch() {
+    if (!me) return;
+    chatSearchOpen = true;
+    var bar = $('chatSearchBar');
+    if (bar) bar.hidden = false;
+    var input = $('chatSearchInput');
+    if (input) {
+      input.value = chatSearchQuery || '';
+      setTimeout(function () {
+        try { input.focus(); } catch (e) {}
+      }, 60);
+    }
+    updateChatSearchUi();
+  }
+
+  function closeChatSearch() {
+    chatSearchOpen = false;
+    chatSearchQuery = '';
+    chatSearchMatches = [];
+    chatSearchIndex = -1;
+    var bar = $('chatSearchBar');
+    if (bar) bar.hidden = true;
+    var input = $('chatSearchInput');
+    if (input) input.value = '';
+    var focused = document.querySelectorAll('#chatMessages .msg-focus');
+    for (var i = 0; i < focused.length; i++) focused[i].classList.remove('msg-focus');
+    updateChatSearchUi();
+  }
+
+  function toggleChatSearch() {
+    if (chatSearchOpen) closeChatSearch();
+    else openChatSearch();
+  }
+
+  function chatSearchBarHtml() {
+    var hasMatches = chatSearchMatches.length > 0;
+    return '<div class="chat-search-bar" id="chatSearchBar"' + (chatSearchOpen ? '' : ' hidden') + '>' +
+      '<input class="social-input chat-search-input" id="chatSearchInput" type="search" placeholder="Поиск в чате" value="' + esc(chatSearchQuery) + '" autocomplete="off">' +
+      '<span class="chat-search-count" id="chatSearchCount">' + esc(chatSearchCountText()) + '</span>' +
+      '<button type="button" class="icon-btn plain chat-search-nav" data-act="chat-search-prev" aria-label="Предыдущее совпадение"' + (hasMatches ? '' : ' disabled') + '>↑</button>' +
+      '<button type="button" class="icon-btn plain chat-search-nav" data-act="chat-search-next" aria-label="Следующее совпадение"' + (hasMatches ? '' : ' disabled') + '>↓</button>' +
+      '<button type="button" class="icon-btn plain chat-search-close" data-act="chat-search-close" aria-label="Закрыть поиск">✕</button>' +
+    '</div>';
+  }
+
   function openReactionPicker(messageId) {
     if (!me || !messageId) return;
     var mine = myReactionFor(messageId);
     var own = isOwnChatMessage(messageId);
     var editable = isEditableChatMessage(messageId);
     var copyPayload = chatMessageCopyText(messageId);
+    var pin = currentPinned();
     var html = '<div class="msg-menu">' +
       '<div class="reaction-picker">';
     for (var i = 0; i < REACTION_EMOJIS.length; i++) {
@@ -9665,6 +10241,13 @@
     }
     if (copyPayload) {
       html += '<button type="button" class="msg-menu-item" data-act="copy-message" data-id="' + esc(messageId) + '">' + ICON.copy + '<span>Копировать</span></button>';
+    }
+    if (pin && pin.messageId === messageId) {
+      if (canManagePin(pin)) {
+        html += '<button type="button" class="msg-menu-item" data-act="unpin-message">' + ICON.pin + '<span>Открепить</span></button>';
+      }
+    } else if (canPinMessage(messageId)) {
+      html += '<button type="button" class="msg-menu-item" data-act="pin-message" data-id="' + esc(messageId) + '">' + ICON.pin + '<span>Закрепить</span></button>';
     }
     if (!own) {
       html += '<button type="button" class="msg-menu-item" data-act="report-message" data-id="' + esc(messageId) + '">' + ICON.flag + '<span>Пожаловаться</span></button>';
@@ -10258,6 +10841,7 @@
         }
         if (state.activeChatId !== convId) return;
         if (input) input.value = '';
+        clearChatDraft(false, convId);
         if (reply) clearChatReply(reply);
         state.messages.push(res.data);
         renderChatMessages();
@@ -10285,13 +10869,29 @@
       return;
     }
     state.pickTarget = 'chat-photo';
-    triggerFilePicker('image/*');
+    triggerFilePicker('image/*', true);
   }
 
-  function sendChatPhoto(file) {
+  function fitPhotoMessagePayload(urls, reply, maxLen) {
+    var list = urls.slice(0, MAX_CHAT_PHOTOS);
+    for (var n = list.length; n >= 1; n--) {
+      var body = PHOTO_PREFIX + list.slice(0, n).join('|');
+      var payload = buildReplyMessageText(body, reply, maxLen);
+      if (payload.indexOf(body) === 0) return { payload: payload, urls: list.slice(0, n) };
+    }
+    return { payload: PHOTO_PREFIX + list[0], urls: [list[0]] };
+  }
+
+  function sendChatPhotos(files) {
     if (!me || chatPhotoBusy || !chatPhotoTarget) return;
     var draft = chatPhotoTarget;
     chatPhotoTarget = null;
+    var list = Array.isArray(files) ? files.filter(Boolean) : [];
+    if (!list.length) return;
+    if (list.length > MAX_CHAT_PHOTOS) {
+      list = list.slice(0, MAX_CHAT_PHOTOS);
+      toast('Можно отправить не больше ' + MAX_CHAT_PHOTOS + ' фото');
+    }
     if (draft.group) {
       if (state.view !== 'group' || state.activeGroupId !== draft.id) return;
     } else if (state.view !== 'chat' || state.activeChatId !== draft.id) {
@@ -10299,23 +10899,33 @@
     }
     chatPhotoBusy = true;
     var savedReply = draft.reply;
-    compressImage(file, 1600, 0.85).then(function (blob) {
-      return uploadImage(blob, 'chats');
-    }).then(function (url) {
+    var urls = [];
+    var chain = Promise.resolve();
+    list.forEach(function (file) {
+      chain = chain.then(function () {
+        return compressImage(file, 1600, 0.85).then(function (blob) {
+          return uploadImage(blob, 'chats');
+        }).then(function (url) {
+          urls.push(url);
+        });
+      });
+    });
+    chain.then(function () {
+      if (!urls.length) throw new Error('photo');
       if (draft.group) {
-        var groupPayload = buildReplyMessageText(PHOTO_PREFIX + url, draft.reply, GROUP_TEXT_MAX);
+        var fittedGroup = fitPhotoMessagePayload(urls, draft.reply, GROUP_TEXT_MAX);
         return sb.from('social_comments')
-          .insert({ post_id: draft.id, author_id: me.id, text: GROUP_MSG_PREFIX + groupPayload })
+          .insert({ post_id: draft.id, author_id: me.id, text: GROUP_MSG_PREFIX + fittedGroup.payload })
           .select('id, post_id, author_id, text, created_at')
           .single()
-          .then(function (res) { return { res: res, payload: groupPayload }; });
+          .then(function (res) { return { res: res, payload: fittedGroup.payload }; });
       }
-      var dmPayload = buildReplyMessageText(PHOTO_PREFIX + url, draft.reply, 4000);
+      var fittedDm = fitPhotoMessagePayload(urls, draft.reply, 4000);
       return sb.from('social_messages')
-        .insert({ conversation_id: draft.id, sender_id: me.id, text: dmPayload })
+        .insert({ conversation_id: draft.id, sender_id: me.id, text: fittedDm.payload })
         .select('id, conversation_id, sender_id, text, created_at, read_at')
         .single()
-        .then(function (res) { return { res: res, payload: dmPayload }; });
+        .then(function (res) { return { res: res, payload: fittedDm.payload }; });
     }).then(function (out) {
       chatPhotoBusy = false;
       var res = out && out.res;
@@ -10818,6 +11428,7 @@
       (messagesRes.data || []).forEach(function (m) {
         if (parseReactionMessage(m.text)) return;
         if (parseEditMessage(m.text)) return;
+        if (parsePinMarker(m.text)) return;
         actorIds[m.sender_id] = true;
         events.push({
           id: 'message:' + m.id,
@@ -11010,6 +11621,9 @@
             state.reactions = {};
             chatUnreadDivider = null;
             groupUnreadDivider = null;
+            chatPinned = null;
+            groupPinned = null;
+            resetChatSearchState();
             pendingChatFocus = null;
             chatFocusAnchor = null;
             pendingGroupFocus = null;
@@ -11488,8 +12102,16 @@
       if (storyChk) storyChk.textContent = storyOn ? '✓' : '';
       return;
     }
-    if (act === 'open-photo') { openPhotoViewer(el.getAttribute('data-url') || ''); return; }
+    if (act === 'open-photo') {
+      var openUrl = el.getAttribute('data-url') || '';
+      var galleryRaw = el.getAttribute('data-urls') || '';
+      var gallery = galleryRaw ? galleryRaw.split('|').filter(function (u) { return !!u; }) : [];
+      openPhotoViewer(openUrl, gallery, Number(el.getAttribute('data-index')) || 0);
+      return;
+    }
     if (act === 'close-photo') { closePhotoViewer(); return; }
+    if (act === 'photo-prev') { stepPhotoViewer(-1); return; }
+    if (act === 'photo-next') { stepPhotoViewer(1); return; }
     if (act === 'search-back') {
       if (searchTimer) {
         clearTimeout(searchTimer);
@@ -11769,6 +12391,9 @@
       groupFocusAnchor = null;
       chatUnreadDivider = null;
       groupUnreadDivider = null;
+      chatPinned = null;
+      groupPinned = null;
+      resetChatSearchState();
       state.chatReply = null;
       render();
       return;
@@ -11796,6 +12421,13 @@
       });
       return;
     }
+    if (act === 'pin-message') { pinChatMessage(id); return; }
+    if (act === 'unpin-message') { unpinChatMessage(); return; }
+    if (act === 'jump-to-pinned') { jumpToPinnedMessage(); return; }
+    if (act === 'chat-search-toggle') { toggleChatSearch(); return; }
+    if (act === 'chat-search-close') { closeChatSearch(); return; }
+    if (act === 'chat-search-prev') { stepChatSearch(-1); return; }
+    if (act === 'chat-search-next') { stepChatSearch(1); return; }
     if (act === 'report-message') { reportSheet('message', id, 'Пожаловаться на сообщение'); return; }
     if (act === 'ask-delete-message') { openDeleteMessageSheet(id); return; }
     if (act === 'confirm-delete-message') { deleteOwnMessage(id); return; }
@@ -11833,9 +12465,10 @@
     if (act === 'logout') { logout(); return; }
   }
 
-  function triggerFilePicker(accept) {
+  function triggerFilePicker(accept, multiple) {
     var input = $('socialFileInput');
     if (!input) return;
+    input.multiple = !!multiple;
     input.setAttribute('accept', accept || 'image/*');
     input.click();
   }
@@ -11843,6 +12476,28 @@
   function onInput(ev) {
     var t = ev.target;
     if (!t || !t.id) return;
+    if (t.id === 'chatInput') {
+      var draftGroup = state.view === 'group';
+      var draftId = draftGroup ? state.activeGroupId : state.activeChatId;
+      if (draftId) saveChatDraft(draftGroup, draftId, t.value);
+      if (!String(t.value || '').trim()) {
+        var draftNote = $('chatDraftNote');
+        if (draftNote) draftNote.hidden = true;
+      }
+      return;
+    }
+    if (t.id === 'chatSearchInput') {
+      chatSearchQuery = t.value;
+      chatSearchMatches = computeChatSearchMatches();
+      if (!chatSearchMatches.length) {
+        chatSearchIndex = -1;
+      } else {
+        chatSearchIndex = chatSearchMatches.length - 1;
+        focusChatMessage(chatSearchMatches[chatSearchIndex]);
+      }
+      updateChatSearchUi();
+      return;
+    }
     if (t.id === 'authEmail') { state.authForm.email = t.value; return; }
     if (t.id === 'authPassword') { state.authForm.password = t.value; return; }
     if (t.id === 'authNick') { state.authForm.nick = t.value; return; }
@@ -12011,6 +12666,7 @@
     document.addEventListener('search', function (ev) {
       var t = ev.target;
       if (t && t.id === 'chatsSearch' && !String(t.value || '').trim()) onInput(ev);
+      if (t && t.id === 'chatSearchInput') onInput(ev);
     });
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('pointerdown', onChatPointerDown);
@@ -12093,9 +12749,10 @@
     var fileInput = $('socialFileInput');
     if (fileInput) {
       fileInput.addEventListener('change', function () {
-        var file = fileInput.files && fileInput.files[0];
+        var files = fileInput.files ? Array.prototype.slice.call(fileInput.files) : [];
         fileInput.value = '';
-        if (file) onFilePicked(file);
+        fileInput.multiple = false;
+        if (files.length) onFilePicked(files[0], files);
       });
     }
     if ('serviceWorker' in navigator) {

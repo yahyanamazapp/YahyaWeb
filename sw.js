@@ -1,8 +1,9 @@
-var CACHE_NAME = 'yahya-web-v81';
+var CACHE_NAME = 'yahya-web-v83';
 var PRECACHE = [
   './',
   './index.html',
   './social.html',
+  './announcement-card.html',
   './styles.css',
   './social.css',
   './app.js',
