@@ -250,6 +250,15 @@ language sql stable security definer set search_path = public as $$
   );
 $$;
 
+-- Сообщение личной переписки видят модераторы, только если на него пожаловались.
+create or replace function public.social_message_reported(msg uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.social_reports r
+    where r.target_kind = 'message' and r.target_id = msg
+  );
+$$;
+
 create or replace function public.social_can_message(conv uuid, sender uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
@@ -531,7 +540,7 @@ create policy social_conversations_update on public.social_conversations
 drop policy if exists social_messages_select on public.social_messages;
 create policy social_messages_select on public.social_messages
   for select to authenticated
-  using (public.social_in_conversation(conversation_id));
+  using (public.social_in_conversation(conversation_id) or (public.social_is_staff(auth.uid()) and public.social_message_reported(id)));
 
 drop policy if exists social_messages_insert on public.social_messages;
 create policy social_messages_insert on public.social_messages
@@ -547,7 +556,7 @@ create policy social_messages_update on public.social_messages
 drop policy if exists social_messages_delete on public.social_messages;
 create policy social_messages_delete on public.social_messages
   for delete to authenticated
-  using (sender_id = auth.uid());
+  using (sender_id = auth.uid() or (public.social_is_staff(auth.uid()) and public.social_message_reported(id)));
 
 -- ─── Права на функции ───────────────────────────────────────────────────────
 
@@ -565,6 +574,7 @@ revoke all on function public.social_can_view_post(uuid) from public;
 revoke all on function public.social_post_author_id(uuid) from public;
 revoke all on function public.social_can_dm(uuid, uuid) from public;
 revoke all on function public.social_in_conversation(uuid) from public;
+revoke all on function public.social_message_reported(uuid) from public;
 revoke all on function public.social_can_message(uuid, uuid) from public;
 revoke all on function public.social_delete_me() from public;
 
@@ -582,6 +592,7 @@ grant execute on function public.social_can_view_post(uuid) to authenticated;
 grant execute on function public.social_post_author_id(uuid) to authenticated;
 grant execute on function public.social_can_dm(uuid, uuid) to authenticated;
 grant execute on function public.social_in_conversation(uuid) to authenticated;
+grant execute on function public.social_message_reported(uuid) to authenticated;
 grant execute on function public.social_can_message(uuid, uuid) to authenticated;
 grant execute on function public.social_delete_me() to authenticated;
 grant execute on function public.social_nick_taken(text) to anon, authenticated;

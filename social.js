@@ -15,6 +15,8 @@
   var VOICE_MAX_SECONDS = 60;
   var VOICE_PREFIX = '[[voice]]';
   var FORWARD_PREFIX = '[[forward]]';
+  var PHOTO_PREFIX = '[[photo]]';
+  var EDIT_PREFIX = '[[edit]]';
   var EDITED_MARK = '[[edited]]';
   var PIN_COMMENT_PREFIX = '[[pinpost]]';
   var REACTION_PREFIX = '[[reaction]]';
@@ -71,6 +73,9 @@
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 5 4 3v2H6v-2l4-3-1-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     reply: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12h8.5a5.5 5.5 0 0 1 5.5 5.5V18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7M10 10.5v6.5M14 10.5v6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m13.8 8.2 2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    flag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V4.5M6 5h9.5l-1.8 3.4 1.8 3.4H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 1 0-5.7l2.3-2.3a4 4 0 0 1 5.7 5.7l-1.2 1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 10a4 4 0 0 1 0 5.7l-2.3 2.3a4 4 0 0 1-5.7-5.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     telegram: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3.5 3 10.7l6 2.2 2.2 6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/><path d="m9 12.9 12-9.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.6a8 8 0 0 1-11.6 7.1L4 20l1.4-4.1A8 8 0 1 1 20 11.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.2 8.7c.7 2.8 2.6 4.7 5.4 5.4l1.2-1.4 1.8.9c-.3 1.6-1.6 2.1-3.1 1.8-2.9-.6-5.1-2.8-5.7-5.7-.3-1.5.2-2.8 1.8-3.1l.9 1.8Z" fill="currentColor"/></svg>',
@@ -119,6 +124,12 @@
   var lpY = 0;
   var reactionBusy = false;
   var deleteMessageBusy = false;
+  var editMessageBusy = false;
+  var chatPhotoTarget = null;
+  var chatPhotoBusy = false;
+  var chatLongPressUntil = 0;
+  var chatUnreadDivider = null;
+  var groupUnreadDivider = null;
   var mentionTimer = null;
   var mentionSeq = 0;
   var mentionInputId = null;
@@ -4208,6 +4219,7 @@
                 '<span class="chat-rec-label">Голосовое сообщение…</span>' +
                 '<span class="chat-rec-time" id="chatRecTime">0:00 / 1:00</span>' +
               '</div>' +
+              '<button type="button" class="btn chat-photo" data-act="chat-photo" aria-label="Отправить фото"' + (state.voiceRecording ? ' hidden' : '') + '>' + ICON.image + '</button>' +
               '<button type="button" class="btn chat-mic' + (state.voiceRecording ? ' recording' : '') + '" id="chatMicBtn" data-act="voice-toggle" aria-label="' + (state.voiceRecording ? 'Остановить и отправить' : 'Записать голосовое') + '"' + (state.voiceSending ? ' disabled' : '') + '>' + (state.voiceRecording ? ICON.micStop : ICON.mic) + '</button>' +
               '<button type="button" class="btn gold chat-send" data-act="send-message" aria-label="Отправить"' + (state.voiceRecording ? ' hidden' : '') + '>' + ICON.send + '</button>'
             : '<p class="hint chat-blocked">' + esc(dmHint(o) || 'Сообщения ограничены') + '</p>') +
@@ -4224,12 +4236,16 @@
     var html = '';
     for (var i = 0; i < state.messages.length; i++) {
       var m = state.messages[i];
+      if (chatUnreadDivider && chatUnreadDivider.chatId === state.activeChatId && chatUnreadDivider.messageId === m.id) {
+        html += '<div class="chat-new-divider" data-divider-msg="' + esc(m.id) + '"><span>Новые сообщения</span></div>';
+      }
       var mine = m.sender_id === me.id;
-      var parsedReply = parseMessageReply(m.text);
-      var bodyText = parsedReply.text;
-      var quoteHtml = messageReplyQuoteHtml(parsedReply.reply);
+      var parsed = parseChatText(m.text);
+      var bodyText = parsed.text;
+      var quoteHtml = messageReplyQuoteHtml(parsed.reply);
       var voice = parseVoiceMessage(bodyText);
-      var forward = voice ? null : parseForwardMessage(bodyText);
+      var photo = voice ? null : parsePhotoMessage(bodyText);
+      var forward = (voice || photo) ? null : parseForwardMessage(bodyText);
       var content;
       var bubbleExtra = '';
       if (voice) {
@@ -4238,6 +4254,9 @@
             '<span class="voice-duration">' + esc(formatVoiceDuration(voice.duration)) + '</span>' +
           '</div>';
         bubbleExtra = ' voice-bubble';
+      } else if (photo) {
+        content = quoteHtml + chatPhotoHtml(photo.url);
+        bubbleExtra = ' photo-bubble';
       } else if (forward) {
         content = quoteHtml + forwardMessageHtml(forward);
         bubbleExtra = ' forward-bubble';
@@ -4248,7 +4267,7 @@
         '<div class="bubble-col' + (mine ? ' mine' : '') + '">' +
           '<div class="bubble' + (mine ? ' mine' : '') + bubbleExtra + '" data-msg="' + esc(m.id) + '">' +
             content +
-            '<div class="bubble-time">' + esc(chatTime(m.created_at)) + '</div>' +
+            bubbleTimeHtml(m.created_at, parsed.edited) +
           '</div>' +
           reactionsHtml(m.id) +
         '</div>' +
@@ -5302,11 +5321,28 @@
           var profs = {};
           var last = {};
           var unread = {};
+          var editByConv = {};
           (out[0].data || []).forEach(function (p) { profs[p.id] = p; });
           (out[1].data || []).forEach(function (m) {
             if (parseReactionMessage(m.text)) return;
+            var ed = parseEditMessage(m.text);
+            if (ed) {
+              var map = editByConv[m.conversation_id] || (editByConv[m.conversation_id] = {});
+              var prevEd = map[ed.targetId];
+              if (!prevEd || (new Date(m.created_at).getTime() || 0) >= (new Date(prevEd.created_at).getTime() || 0)) {
+                map[ed.targetId] = { text: ed.text, created_at: m.created_at };
+              }
+              return;
+            }
             if (!last[m.conversation_id]) last[m.conversation_id] = m;
             if (m.sender_id !== me.id && !m.read_at) unread[m.conversation_id] = (unread[m.conversation_id] || 0) + 1;
+          });
+          Object.keys(last).forEach(function (cid) {
+            var map = editByConv[cid];
+            var lm = last[cid];
+            if (!map || !lm) return;
+            var ed = map[lm.id];
+            if (ed) last[cid] = { id: lm.id, conversation_id: lm.conversation_id, sender_id: lm.sender_id, text: applyEditToMessageText(lm.text, ed.text), created_at: lm.created_at, read_at: lm.read_at };
           });
           state.chats = convs.map(function (c) {
             var oid = c.user_a === me.id ? c.user_b : c.user_a;
@@ -5374,14 +5410,39 @@
       var rows = res.data || [];
       var msgs = [];
       var reactionRows = [];
+      var editRows = [];
       var ids = {};
       for (var r = 0; r < rows.length; r++) {
         var rx = parseReactionMessage(rows[r].text);
         if (rx) reactionRows.push({ row: rows[r], rx: rx });
         else {
-          msgs.push(rows[r]);
-          ids[rows[r].id] = true;
+          var ed = parseEditMessage(rows[r].text);
+          if (ed) editRows.push({ row: rows[r], ed: ed });
+          else {
+            msgs.push(rows[r]);
+            ids[rows[r].id] = true;
+          }
         }
+      }
+      if (editRows.length) {
+        var msgById = {};
+        for (var mi = 0; mi < msgs.length; mi++) msgById[msgs[mi].id] = msgs[mi];
+        editRows.sort(function (a, b) {
+          return (new Date(a.row.created_at).getTime() || 0) - (new Date(b.row.created_at).getTime() || 0);
+        });
+        for (var ei = 0; ei < editRows.length; ei++) {
+          var targetMsg = msgById[editRows[ei].ed.targetId];
+          if (targetMsg) targetMsg.text = applyEditToMessageText(targetMsg.text, editRows[ei].ed.text);
+        }
+      }
+      if (first && !focus) {
+        var dividerId = '';
+        if (!chatFocusAnchor) {
+          for (var di = 0; di < msgs.length; di++) {
+            if (msgs[di].sender_id !== me.id && !msgs[di].read_at) { dividerId = msgs[di].id; break; }
+          }
+        }
+        chatUnreadDivider = dividerId ? { chatId: convId, messageId: dividerId } : null;
       }
       var reactions = {};
       for (var k = 0; k < reactionRows.length; k++) {
@@ -5408,6 +5469,7 @@
         state.reactions = reactions;
         renderChatMessages();
         if (focus) focusChatMessage(focus.messageId);
+        else if (first && chatUnreadDivider && chatUnreadDivider.chatId === convId) scrollToChatDivider(chatUnreadDivider.messageId);
         else if (first || near) scrollChatToBottom();
       } else if (focus) {
         focusChatMessage(focus.messageId);
@@ -5496,6 +5558,7 @@
     var payload = groupMsgPayload(row && row.text);
     if (payload === null) return null;
     if (parseReactionMessage(payload)) return null;
+    if (parseEditMessage(payload)) return null;
     var prof = (row && row.social_profiles) || {};
     return {
       id: row.id,
@@ -5622,10 +5685,25 @@
       if (out && out.groupsRes && !out.groupsRes.error) {
         var last = {};
         var unreadCounts = {};
-        ((out.msgsRes && out.msgsRes.data) || []).forEach(function (m) {
+        var msgRows = (out.msgsRes && out.msgsRes.data) || [];
+        var groupEditMap = {};
+        msgRows.forEach(function (m) {
+          if (!m || !m.post_id) return;
+          var payload = groupMsgPayload(m.text);
+          var ed = payload !== null ? parseEditMessage(payload) : null;
+          if (!ed) return;
+          var map = groupEditMap[m.post_id] || (groupEditMap[m.post_id] = {});
+          var prevEd = map[ed.targetId];
+          if (!prevEd || (new Date(m.created_at).getTime() || 0) >= (new Date(prevEd.created_at).getTime() || 0)) {
+            map[ed.targetId] = { text: ed.text, created_at: m.created_at };
+          }
+        });
+        msgRows.forEach(function (m) {
           if (!m || !m.post_id) return;
           var prev = groupRowPreview(m);
           if (!prev) return;
+          var editInfo = groupEditMap[m.post_id] && groupEditMap[m.post_id][m.id];
+          if (editInfo) prev.text = applyEditToMessageText(prev.text, editInfo.text);
           if (!last[m.post_id]) last[m.post_id] = prev;
           if (m.author_id !== uid) {
             var info = groupSeenInfo(m.post_id);
@@ -5809,6 +5887,8 @@
     state.groupReactions = {};
     state.groupMessagesSig = '';
     state.groupSending = false;
+    groupUnreadDivider = null;
+    chatUnreadDivider = null;
     state.voiceRecording = false;
     state.voiceSending = false;
     pendingGroupFocus = focus && focus.messageId ? { groupId: groupId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
@@ -5854,6 +5934,7 @@
     var messages = [];
     var ids = {};
     var reactionRows = [];
+    var editRows = [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
       if (!row || !row.text) continue;
@@ -5871,6 +5952,11 @@
       var rx = parseReactionMessage(payload);
       if (rx) {
         reactionRows.push({ row: row, rx: rx });
+        continue;
+      }
+      var ed = parseEditMessage(payload);
+      if (ed) {
+        editRows.push({ row: row, ed: ed });
         continue;
       }
       var p = row.social_profiles || {};
@@ -5902,6 +5988,17 @@
     messages.sort(function (a, b) {
       return (new Date(a.createdAt).getTime() || 0) - (new Date(b.createdAt).getTime() || 0);
     });
+    if (editRows.length) {
+      var msgById = {};
+      for (var mi = 0; mi < messages.length; mi++) msgById[messages[mi].id] = messages[mi];
+      editRows.sort(function (a, b) {
+        return (new Date(a.row.created_at).getTime() || 0) - (new Date(b.row.created_at).getTime() || 0);
+      });
+      for (var ei = 0; ei < editRows.length; ei++) {
+        var targetMsg = msgById[editRows[ei].ed.targetId];
+        if (targetMsg) targetMsg.text = applyEditToMessageText(targetMsg.text, editRows[ei].ed.text);
+      }
+    }
     var reactions = {};
     for (var k = 0; k < reactionRows.length; k++) {
       var rr = reactionRows[k];
@@ -5980,6 +6077,21 @@
       var rows = (res.data || []).slice();
       if (!anchorAt) rows.reverse();
       var parsed = parseGroupComments(rows, gid);
+      if (first && !focus) {
+        var dividerId = '';
+        if (!groupFocusAnchor) {
+          var seenInfo = groupSeenInfo(gid);
+          if (seenInfo.known) {
+            for (var di = 0; di < parsed.messages.length; di++) {
+              var gm = parsed.messages[di];
+              if (gm.senderId === me.id) continue;
+              var gts = new Date(gm.createdAt).getTime() || 0;
+              if (gts > seenInfo.ts) { dividerId = gm.id; break; }
+            }
+          }
+        }
+        groupUnreadDivider = dividerId ? { groupId: gid, messageId: dividerId } : null;
+      }
       var sigParts = [];
       for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
       var sig = sigParts.join('|');
@@ -5990,6 +6102,7 @@
         state.groupReactions = parsed.reactions;
         renderChatMessages();
         if (focus) focusChatMessage(focus.messageId);
+        else if (first && groupUnreadDivider && groupUnreadDivider.groupId === gid) scrollToChatDivider(groupUnreadDivider.messageId);
         else if (first || near) scrollChatToBottom();
       } else if (focus) {
         focusChatMessage(focus.messageId);
@@ -6053,6 +6166,7 @@
             '<span class="chat-rec-label">Голосовое сообщение…</span>' +
             '<span class="chat-rec-time" id="chatRecTime">0:00 / 1:00</span>' +
           '</div>' +
+          '<button type="button" class="btn chat-photo" data-act="chat-photo" aria-label="Отправить фото"' + (state.voiceRecording ? ' hidden' : '') + '>' + ICON.image + '</button>' +
           '<button type="button" class="btn chat-mic' + (state.voiceRecording ? ' recording' : '') + '" id="chatMicBtn" data-act="voice-toggle" aria-label="' + (state.voiceRecording ? 'Остановить и отправить' : 'Записать голосовое') + '"' + (state.voiceSending ? ' disabled' : '') + '>' + (state.voiceRecording ? ICON.micStop : ICON.mic) + '</button>' +
           '<button type="button" class="btn gold chat-send" data-act="send-message" aria-label="Отправить"' + (state.voiceRecording ? ' hidden' : '') + '>' + ICON.send + '</button>' +
         '</div>' +
@@ -6067,23 +6181,39 @@
     var html = '';
     for (var i = 0; i < state.groupMessages.length; i++) {
       var m = state.groupMessages[i];
+      if (groupUnreadDivider && groupUnreadDivider.groupId === state.activeGroupId && groupUnreadDivider.messageId === m.id) {
+        html += '<div class="chat-new-divider" data-divider-msg="' + esc(m.id) + '"><span>Новые сообщения</span></div>';
+      }
       var mine = m.senderId === me.id;
-      var parsedReply = parseMessageReply(m.text);
-      var bodyText = parsedReply.text;
-      var quoteHtml = messageReplyQuoteHtml(parsedReply.reply);
+      var parsed = parseChatText(m.text);
+      var bodyText = parsed.text;
+      var quoteHtml = messageReplyQuoteHtml(parsed.reply);
       var voice = parseVoiceMessage(bodyText);
-      var content = quoteHtml + (voice
-        ? '<div class="voice-msg">' +
+      var photo = voice ? null : parsePhotoMessage(bodyText);
+      var forward = (voice || photo) ? null : parseForwardMessage(bodyText);
+      var content;
+      var bubbleExtra = '';
+      if (voice) {
+        content = quoteHtml + '<div class="voice-msg">' +
             voicePlayButton(m.id, voice) +
             '<span class="voice-duration">' + esc(formatVoiceDuration(voice.duration)) + '</span>' +
-          '</div>'
-        : '<div class="bubble-text">' + esc(bodyText) + '</div>');
+          '</div>';
+        bubbleExtra = ' voice-bubble';
+      } else if (photo) {
+        content = quoteHtml + chatPhotoHtml(photo.url);
+        bubbleExtra = ' photo-bubble';
+      } else if (forward) {
+        content = quoteHtml + forwardMessageHtml(forward);
+        bubbleExtra = ' forward-bubble';
+      } else {
+        content = quoteHtml + '<div class="bubble-text">' + esc(bodyText) + '</div>';
+      }
       if (mine) {
         html += '<div class="bubble-row mine">' +
           '<div class="bubble-col mine">' +
-            '<div class="bubble mine' + (voice ? ' voice-bubble' : '') + '" data-msg="' + esc(m.id) + '">' +
+            '<div class="bubble mine' + bubbleExtra + '" data-msg="' + esc(m.id) + '">' +
               content +
-              '<div class="bubble-time">' + esc(chatTime(m.createdAt)) + '</div>' +
+              bubbleTimeHtml(m.createdAt, parsed.edited) +
             '</div>' +
             reactionsHtml(m.id) +
           '</div>' +
@@ -6094,9 +6224,9 @@
           '<span class="group-msg-avatar">' + avatarHtml(sender, 'sm') + '</span>' +
           '<div class="bubble-col">' +
             '<span class="group-msg-name">' + esc(sender.name || sender.nick || 'Пользователь') + '</span>' +
-            '<div class="bubble' + (voice ? ' voice-bubble' : '') + '" data-msg="' + esc(m.id) + '">' +
+            '<div class="bubble' + bubbleExtra + '" data-msg="' + esc(m.id) + '">' +
               content +
-              '<div class="bubble-time">' + esc(chatTime(m.createdAt)) + '</div>' +
+              bubbleTimeHtml(m.createdAt, parsed.edited) +
             '</div>' +
             reactionsHtml(m.id) +
           '</div>' +
@@ -6202,6 +6332,8 @@
     stopChatPolling();
     closeSheet();
     if (state.activeGroupId === gid) {
+      chatUnreadDivider = null;
+      groupUnreadDivider = null;
       state.groups = (state.groups || []).filter(function (g) { return g.id !== gid; });
       state.activeGroupId = null;
       state.activeGroup = null;
@@ -6551,6 +6683,8 @@
         closeSheet();
         stopChatPolling();
         toast('Вы вышли из группы');
+        chatUnreadDivider = null;
+        groupUnreadDivider = null;
         state.groups = (state.groups || []).filter(function (g) { return g.id !== gid; });
         state.activeGroupId = null;
         state.activeGroup = null;
@@ -7090,6 +7224,10 @@
     }
     if (target === 'compose-video') {
       onVideoPicked(file);
+      return;
+    }
+    if (target === 'chat-photo') {
+      sendChatPhoto(file);
       return;
     }
     if (target === 'avatar') {
@@ -8175,12 +8313,14 @@
         var reports = (res.data || []).filter(function (r) { return r.reason !== VISIT_REASON; });
         var postIds = [];
         var commentIds = [];
+        var messageIds = [];
         var profileIds = [];
         var reporterIds = [];
         reports.forEach(function (r) {
           if (reporterIds.indexOf(r.reporter_id) === -1) reporterIds.push(r.reporter_id);
           if (r.target_kind === 'post' && postIds.indexOf(r.target_id) === -1) postIds.push(r.target_id);
           else if (r.target_kind === 'comment' && commentIds.indexOf(r.target_id) === -1) commentIds.push(r.target_id);
+          else if (r.target_kind === 'message' && messageIds.indexOf(r.target_id) === -1) messageIds.push(r.target_id);
           else if (r.target_kind === 'profile' && profileIds.indexOf(r.target_id) === -1) profileIds.push(r.target_id);
         });
         var allProfileIds = reporterIds.concat(profileIds).filter(function (v, i, a) { return a.indexOf(v) === i; });
@@ -8190,16 +8330,26 @@
         var qComments = commentIds.length
           ? sb.from('social_comments').select('id, text, author_id, social_profiles!social_comments_author_id_fkey(nick, name)').in('id', commentIds)
           : Promise.resolve({ data: [] });
+        var qMessages = messageIds.length
+          ? sb.from('social_messages').select('id, text, sender_id, social_profiles!social_messages_sender_id_fkey(nick, name)').in('id', messageIds)
+          : Promise.resolve({ data: [] });
+        var qGroupMessages = messageIds.length
+          ? sb.from('social_comments').select('id, text, author_id, social_profiles!social_comments_author_id_fkey(nick, name)').in('id', messageIds).like('text', GROUP_MSG_PREFIX + '%')
+          : Promise.resolve({ data: [] });
         var qProfiles = allProfileIds.length
           ? sb.from('social_profiles').select('id, nick, name').in('id', allProfileIds)
           : Promise.resolve({ data: [] });
-        return Promise.all([qPosts, qComments, qProfiles]).then(function (out) {
+        return Promise.all([qPosts, qComments, qProfiles, qMessages, qGroupMessages]).then(function (out) {
           var posts = {};
           var comments = {};
           var profs = {};
+          var messages = {};
+          var groupMessages = {};
           (out[0].data || []).forEach(function (p) { posts[p.id] = p; });
           (out[1].data || []).forEach(function (c) { comments[c.id] = c; });
           (out[2].data || []).forEach(function (p) { profs[p.id] = p; });
+          (out[3].data || []).forEach(function (m) { messages[m.id] = m; });
+          (out[4].data || []).forEach(function (m) { groupMessages[m.id] = m; });
           state.admin.reports = reports.map(function (r) {
             var rep = profs[r.reporter_id] || {};
             var target = null;
@@ -8223,6 +8373,30 @@
               target = pr
                 ? { exists: true, authorId: pr.id, authorName: pr.name || pr.nick, text: '@' + pr.nick }
                 : { exists: false, text: 'Профиль не найден' };
+            } else if (r.target_kind === 'message') {
+              kindLabel = 'Сообщение';
+              var dmMsg = messages[r.target_id];
+              var grpMsg = groupMessages[r.target_id];
+              if (dmMsg) {
+                target = {
+                  exists: true,
+                  authorId: dmMsg.sender_id,
+                  authorName: (dmMsg.social_profiles || {}).name || (dmMsg.social_profiles || {}).nick || 'Пользователь',
+                  text: messagePreview(dmMsg.text),
+                  table: 'messages'
+                };
+              } else if (grpMsg) {
+                var grpPayload = groupMsgPayload(grpMsg.text);
+                target = {
+                  exists: true,
+                  authorId: grpMsg.author_id,
+                  authorName: (grpMsg.social_profiles || {}).name || (grpMsg.social_profiles || {}).nick || 'Пользователь',
+                  text: messagePreview(grpPayload !== null ? grpPayload : grpMsg.text),
+                  table: 'comments'
+                };
+              } else {
+                target = { exists: false, text: 'Сообщение уже удалено' };
+              }
             } else {
               kindLabel = 'Сообщение';
               target = { exists: false, text: 'Сообщение' };
@@ -8407,6 +8581,8 @@
         actions += '<button type="button" class="btn small" data-act="admin-delete-post" data-id="' + esc(r.targetId) + '">Удалить запись</button>';
       } else if (r.kind === 'comment' && t.exists) {
         actions += '<button type="button" class="btn small" data-act="admin-delete-comment" data-id="' + esc(r.targetId) + '">Удалить комментарий</button>';
+      } else if (r.kind === 'message' && t.exists) {
+        actions += '<button type="button" class="btn small" data-act="admin-delete-message" data-id="' + esc(r.targetId) + '" data-table="' + esc(t.table || 'messages') + '">Удалить сообщение</button>';
       }
       if (t.exists && t.authorId) {
         actions += '<button type="button" class="btn small" data-act="open-user" data-id="' + esc(t.authorId) + '">Профиль</button>';
@@ -8487,6 +8663,7 @@
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
       if (parseReactionMessage(m.text)) continue;
+      if (parseEditMessage(m.text)) continue;
       var prof = m.social_profiles || {};
       html += '<div class="card admin-row">' +
         '<div class="admin-row-head">' +
@@ -8527,8 +8704,9 @@
     }).catch(function () { toast('Нет связи с сервером'); });
   }
 
-  function adminDeleteMessage(messageId) {
-    sb.from('social_messages').delete().eq('id', messageId).then(function (res) {
+  function adminDeleteMessage(messageId, table) {
+    var source = table === 'comments' ? 'social_comments' : 'social_messages';
+    sb.from(source).delete().eq('id', messageId).then(function (res) {
       if (res.error) { toast('Не удалось удалить сообщение'); return; }
       toast('Сообщение удалено');
       reloadAdmin();
@@ -8631,6 +8809,8 @@
         state.messages = [];
         state.messagesSig = '';
         state.reactions = {};
+        chatUnreadDivider = null;
+        groupUnreadDivider = null;
         pendingChatFocus = null;
         chatFocusAnchor = null;
         pendingGroupFocus = null;
@@ -8659,6 +8839,8 @@
     state.messages = [];
     state.messagesSig = '';
     state.reactions = {};
+    chatUnreadDivider = null;
+    groupUnreadDivider = null;
     pendingChatFocus = focus && focus.messageId ? { convId: c.id, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
     chatFocusAnchor = focus && focus.createdAt ? { convId: c.id, createdAt: focus.createdAt } : null;
     pendingGroupFocus = null;
@@ -8690,6 +8872,8 @@
         state.messages = [];
         state.messagesSig = '';
         state.reactions = {};
+        chatUnreadDivider = null;
+        groupUnreadDivider = null;
         pendingChatFocus = focus && focus.messageId ? { convId: convId, messageId: focus.messageId, createdAt: focus.createdAt || '' } : null;
         chatFocusAnchor = focus && focus.createdAt ? { convId: convId, createdAt: focus.createdAt } : null;
         pendingGroupFocus = null;
@@ -8719,6 +8903,25 @@
     var src = rest.slice(sep + 1);
     if (!src || !/^https?:\/\//i.test(src)) return null;
     return { duration: isFinite(duration) && duration > 0 ? duration : 1, url: src };
+  }
+
+  function parsePhotoMessage(text) {
+    var s = String(text || '');
+    if (s.indexOf(PHOTO_PREFIX) !== 0) return null;
+    var url = s.slice(PHOTO_PREFIX.length).trim();
+    if (!/^https?:\/\//i.test(url)) return null;
+    return { url: url };
+  }
+
+  function parseEditMessage(text) {
+    var s = String(text || '');
+    if (s.indexOf(EDIT_PREFIX) !== 0) return null;
+    var rest = s.slice(EDIT_PREFIX.length);
+    var sep = rest.indexOf('|');
+    if (sep < 1) return null;
+    var targetId = rest.slice(0, sep).trim();
+    if (!isCommentUuid(targetId)) return null;
+    return { targetId: targetId, text: rest.slice(sep + 1) };
   }
 
   function parseForwardMessage(text) {
@@ -8849,6 +9052,26 @@
     }
   }
 
+  function parseChatText(raw) {
+    var parsed = parseMessageReply(raw);
+    var edited = parseEditedText(parsed.text);
+    return { text: edited.text, edited: edited.edited, reply: parsed.reply };
+  }
+
+  function applyEditToMessageText(raw, newBody) {
+    var s = String(raw == null ? '' : raw);
+    var replySuffix = '';
+    var idx = s.lastIndexOf(MESSAGE_REPLY_MARK);
+    if (idx !== -1) replySuffix = s.slice(idx);
+    return EDITED_MARK + String(newBody == null ? '' : newBody) + replySuffix;
+  }
+
+  function chatEditTextLimit(group) {
+    var rowLimit = group ? 1000 : 4000;
+    var prefixLen = group ? (GROUP_MSG_PREFIX.length + EDIT_PREFIX.length) : EDIT_PREFIX.length;
+    return rowLimit - prefixLen - 36 - 1;
+  }
+
   function buildReplyMessageText(body, reply, maxLen) {
     var base = String(body == null ? '' : body);
     var limit = Number(maxLen) > 0 ? Number(maxLen) : 4000;
@@ -8883,8 +9106,9 @@
   }
 
   function messagePreview(text) {
-    var parsed = parseMessageReply(text);
+    var parsed = parseChatText(text);
     var body = parsed.text;
+    if (parsePhotoMessage(body)) return 'Фото';
     var voice = parseVoiceMessage(body);
     if (voice) return 'Голосовое сообщение · ' + formatVoiceDuration(voice.duration);
     var forward = parseForwardMessage(body);
@@ -8946,8 +9170,10 @@
     var rec = $('chatRecording');
     var mic = $('chatMicBtn');
     var send = document.querySelector('.chat-send');
+    var photo = document.querySelector('.chat-photo');
     if (input) input.hidden = !!recording;
     if (rec) rec.hidden = !recording;
+    if (photo) photo.hidden = !!recording;
     if (mic) {
       mic.classList.toggle('recording', !!recording);
       mic.disabled = !!sending;
@@ -9367,10 +9593,65 @@
     return m.sender_id === me.id;
   }
 
+  function isEditableChatMessage(messageId) {
+    if (!me || !messageId || !isOwnChatMessage(messageId)) return false;
+    var m = findChatMessageById(messageId);
+    if (!m) return false;
+    var body = parseChatText(m.text).text;
+    if (parseVoiceMessage(body) || parsePhotoMessage(body) || parseForwardMessage(body)) return false;
+    return true;
+  }
+
+  function chatMessageCopyText(messageId) {
+    if (!me || !messageId) return '';
+    var m = findChatMessageById(messageId);
+    if (!m) return '';
+    var parsed = parseChatText(m.text);
+    var body = parsed.text;
+    if (parseVoiceMessage(body)) return '';
+    var forward = parseForwardMessage(body);
+    var text = '';
+    if (forward) {
+      text = forward.text || (forward.poll ? forward.poll.question : '');
+    } else if (!parsePhotoMessage(body)) {
+      text = body;
+    }
+    if (parsed.reply) {
+      var quote = 'В ответ на сообщение' + (parsed.reply.author ? ' (' + parsed.reply.author + ')' : '') + ':';
+      if (parsed.reply.text) quote += ' ' + parsed.reply.text;
+      text = quote + (text ? '\n\n' + text : '');
+    }
+    return String(text || '').trim();
+  }
+
+  function bubbleTimeHtml(iso, edited) {
+    return '<div class="bubble-time">' +
+      (edited ? '<span class="edited-mark">изменено</span> · ' : '') +
+      esc(chatTime(iso)) +
+    '</div>';
+  }
+
+  function chatPhotoHtml(url) {
+    return '<div class="chat-photo-wrap" data-act="open-photo" data-url="' + esc(url) + '" role="button" tabindex="0" aria-label="Открыть фото">' +
+      '<img class="chat-photo-img" src="' + esc(url) + '" alt="Фото" loading="lazy">' +
+    '</div>';
+  }
+
+  function scrollToChatDivider(messageId) {
+    var box = $('chatMessages');
+    if (!box || !messageId) { scrollChatToBottom(); return; }
+    var el = box.querySelector('[data-divider-msg="' + messageId + '"]');
+    if (!el) { scrollChatToBottom(); return; }
+    var top = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - 96;
+    window.scrollTo(0, Math.max(0, top));
+  }
+
   function openReactionPicker(messageId) {
     if (!me || !messageId) return;
     var mine = myReactionFor(messageId);
     var own = isOwnChatMessage(messageId);
+    var editable = isEditableChatMessage(messageId);
+    var copyPayload = chatMessageCopyText(messageId);
     var html = '<div class="msg-menu">' +
       '<div class="reaction-picker">';
     for (var i = 0; i < REACTION_EMOJIS.length; i++) {
@@ -9379,6 +9660,15 @@
     }
     html += '</div>' +
       '<button type="button" class="msg-menu-item" data-act="reply-message" data-id="' + esc(messageId) + '">' + ICON.reply + '<span>Ответить</span></button>';
+    if (editable) {
+      html += '<button type="button" class="msg-menu-item" data-act="edit-message" data-id="' + esc(messageId) + '">' + ICON.edit + '<span>Изменить</span></button>';
+    }
+    if (copyPayload) {
+      html += '<button type="button" class="msg-menu-item" data-act="copy-message" data-id="' + esc(messageId) + '">' + ICON.copy + '<span>Копировать</span></button>';
+    }
+    if (!own) {
+      html += '<button type="button" class="msg-menu-item" data-act="report-message" data-id="' + esc(messageId) + '">' + ICON.flag + '<span>Пожаловаться</span></button>';
+    }
     if (own) {
       html += '<button type="button" class="msg-menu-item msg-menu-delete" data-act="ask-delete-message" data-id="' + esc(messageId) + '">' + ICON.trash + '<span>Удалить</span></button>';
     }
@@ -9397,6 +9687,87 @@
       '</div>' +
     '</div>';
     openSheet('Удалить сообщение', html);
+  }
+
+  function openEditMessageSheet(messageId) {
+    if (!me || !messageId || !isEditableChatMessage(messageId)) return;
+    var m = findChatMessageById(messageId);
+    if (!m) return;
+    var parsed = parseChatText(m.text);
+    var max = chatEditTextLimit(state.view === 'group');
+    var html = '<div class="form-stack">' +
+      '<textarea class="social-input chat-edit-textarea" id="editMessageText" rows="3" maxlength="' + max + '" placeholder="Текст сообщения">' + esc(parsed.text) + '</textarea>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="save-message-edit" data-id="' + esc(messageId) + '">Сохранить</button>' +
+        '<button type="button" class="btn small" data-act="cancel-message-edit">Отмена</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('Изменить сообщение', html);
+    setTimeout(function () {
+      var ta = $('editMessageText');
+      if (ta) { try { ta.focus(); } catch (e) {} }
+    }, 60);
+  }
+
+  function saveMessageEdit(messageId) {
+    if (!me || !messageId || editMessageBusy) return;
+    var m = findChatMessageById(messageId);
+    if (!m || !isEditableChatMessage(messageId)) return;
+    var ta = $('editMessageText');
+    var text = ta ? String(ta.value || '').trim() : '';
+    if (!text) { toast('Введите текст сообщения'); return; }
+    var group = state.view === 'group';
+    var scopeId = group ? state.activeGroupId : state.activeChatId;
+    if (!scopeId) return;
+    var max = chatEditTextLimit(group);
+    if (text.length > max) text = text.slice(0, max);
+    var parsed = parseChatText(m.text);
+    if (text === parsed.text) { closeSheet(); return; }
+    var oldText = m.text;
+    editMessageBusy = true;
+    var req;
+    if (group) {
+      req = sb.from('social_comments')
+        .insert({ post_id: scopeId, author_id: me.id, text: GROUP_MSG_PREFIX + EDIT_PREFIX + messageId + '|' + text })
+        .select('id, post_id, author_id, text, created_at')
+        .single();
+    } else {
+      req = sb.from('social_messages')
+        .insert({ conversation_id: scopeId, sender_id: me.id, text: EDIT_PREFIX + messageId + '|' + text })
+        .select('id, conversation_id, sender_id, text, created_at, read_at')
+        .single();
+    }
+    req.then(function (res) {
+      editMessageBusy = false;
+      if (res && res.error) {
+        toast('Не удалось изменить сообщение');
+        return;
+      }
+      if (group) {
+        if (state.view === 'group' && state.activeGroupId === scopeId) {
+          for (var i = 0; i < state.groupMessages.length; i++) {
+            if (state.groupMessages[i].id === messageId) state.groupMessages[i].text = applyEditToMessageText(oldText, text);
+          }
+          renderChatMessages();
+        }
+        loadGroupMessages(false);
+        loadGroups();
+      } else {
+        if (state.view === 'chat' && state.activeChatId === scopeId) {
+          for (var j = 0; j < state.messages.length; j++) {
+            if (state.messages[j].id === messageId) state.messages[j].text = applyEditToMessageText(oldText, text);
+          }
+          renderChatMessages();
+        }
+        loadMessages(false);
+        loadChats();
+      }
+      closeSheet();
+      toast('Сообщение изменено');
+    }).catch(function () {
+      editMessageBusy = false;
+      toast('Нет связи с сервером');
+    });
   }
 
   function deleteOwnMessage(messageId) {
@@ -9529,6 +9900,7 @@
       var id = lpMsgId;
       lpMsgId = null;
       if (!id) return;
+      chatLongPressUntil = Date.now() + 700;
       openReactionPicker(id);
     }, 500);
   }
@@ -9895,6 +10267,91 @@
         state.chatSending = false;
         toast('Нет связи с сервером');
       });
+  }
+
+  function openChatPhotoPicker() {
+    if (!me || chatPhotoBusy) return;
+    if (state.view === 'group') {
+      if (!state.activeGroupId) return;
+      chatPhotoTarget = { group: true, id: state.activeGroupId, reply: activeChatReply() };
+    } else if (state.view === 'chat') {
+      if (!state.activeChatId) return;
+      if (state.chatOther && !dmAllowed(state.chatOther)) {
+        toast(dmHint(state.chatOther) || 'Сообщения ограничены');
+        return;
+      }
+      chatPhotoTarget = { group: false, id: state.activeChatId, reply: activeChatReply() };
+    } else {
+      return;
+    }
+    state.pickTarget = 'chat-photo';
+    triggerFilePicker('image/*');
+  }
+
+  function sendChatPhoto(file) {
+    if (!me || chatPhotoBusy || !chatPhotoTarget) return;
+    var draft = chatPhotoTarget;
+    chatPhotoTarget = null;
+    if (draft.group) {
+      if (state.view !== 'group' || state.activeGroupId !== draft.id) return;
+    } else if (state.view !== 'chat' || state.activeChatId !== draft.id) {
+      return;
+    }
+    chatPhotoBusy = true;
+    var savedReply = draft.reply;
+    compressImage(file, 1600, 0.85).then(function (blob) {
+      return uploadImage(blob, 'chats');
+    }).then(function (url) {
+      if (draft.group) {
+        var groupPayload = buildReplyMessageText(PHOTO_PREFIX + url, draft.reply, GROUP_TEXT_MAX);
+        return sb.from('social_comments')
+          .insert({ post_id: draft.id, author_id: me.id, text: GROUP_MSG_PREFIX + groupPayload })
+          .select('id, post_id, author_id, text, created_at')
+          .single()
+          .then(function (res) { return { res: res, payload: groupPayload }; });
+      }
+      var dmPayload = buildReplyMessageText(PHOTO_PREFIX + url, draft.reply, 4000);
+      return sb.from('social_messages')
+        .insert({ conversation_id: draft.id, sender_id: me.id, text: dmPayload })
+        .select('id, conversation_id, sender_id, text, created_at, read_at')
+        .single()
+        .then(function (res) { return { res: res, payload: dmPayload }; });
+    }).then(function (out) {
+      chatPhotoBusy = false;
+      var res = out && out.res;
+      if (!res || res.error) {
+        var msg = (res && res.error && res.error.message) || '';
+        toast(/row-level security/i.test(msg) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить фото');
+        return;
+      }
+      if (savedReply) clearChatReply(savedReply);
+      if (draft.group) {
+        if (state.view === 'group' && state.activeGroupId === draft.id && res.data) {
+          state.groupMessages.push({
+            id: res.data.id,
+            senderId: me.id,
+            text: out.payload,
+            createdAt: res.data.created_at,
+            sender: { id: me.id, nick: me.nick || '', name: me.name || '', gender: me.gender || 'm', avatar_url: me.avatar_url || '' }
+          });
+          renderChatMessages();
+          scrollChatToBottom();
+        }
+        loadGroupMessages(false);
+        loadGroups();
+      } else {
+        if (state.view === 'chat' && state.activeChatId === draft.id && res.data) {
+          state.messages.push(res.data);
+          renderChatMessages();
+          scrollChatToBottom();
+        }
+        loadMessages(false);
+        loadChats();
+      }
+    }).catch(function () {
+      chatPhotoBusy = false;
+      toast('Не удалось отправить фото');
+    });
   }
 
   function switchTab(tab) {
@@ -10360,6 +10817,7 @@
       });
       (messagesRes.data || []).forEach(function (m) {
         if (parseReactionMessage(m.text)) return;
+        if (parseEditMessage(m.text)) return;
         actorIds[m.sender_id] = true;
         events.push({
           id: 'message:' + m.id,
@@ -10550,6 +11008,8 @@
             state.messages = [];
             state.messagesSig = '';
             state.reactions = {};
+            chatUnreadDivider = null;
+            groupUnreadDivider = null;
             pendingChatFocus = null;
             chatFocusAnchor = null;
             pendingGroupFocus = null;
@@ -10917,6 +11377,13 @@
 
   function onClick(ev) {
     if (Date.now() < storySwipeGuardUntil) return;
+    if (Date.now() < chatLongPressUntil) {
+      var lpArea = ev.target && ev.target.closest ? ev.target.closest('#chatMessages') : null;
+      if (lpArea) {
+        chatLongPressUntil = 0;
+        return;
+      }
+    }
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
@@ -11244,7 +11711,7 @@
     }
     if (act === 'admin-delete-post') { adminDeletePost(id); return; }
     if (act === 'admin-delete-comment') { adminDeleteComment(id); return; }
-    if (act === 'admin-delete-message') { adminDeleteMessage(id); return; }
+    if (act === 'admin-delete-message') { adminDeleteMessage(id, el.getAttribute('data-table') || 'messages'); return; }
     if (act === 'admin-dismiss-report') { adminDismissReport(id); return; }
     if (act === 'admin-toggle-admin') { adminToggleAdmin(id); return; }
     if (act === 'open-chat') { openChat(id); return; }
@@ -11300,6 +11767,8 @@
       pendingGroupFocus = null;
       chatFocusAnchor = null;
       groupFocusAnchor = null;
+      chatUnreadDivider = null;
+      groupUnreadDivider = null;
       state.chatReply = null;
       render();
       return;
@@ -11310,10 +11779,24 @@
       return;
     }
     if (act === 'send-message') { sendMessage(); return; }
+    if (act === 'chat-photo') { openChatPhotoPicker(); return; }
     if (act === 'react-message') { toggleReaction(id, el.getAttribute('data-emoji') || ''); return; }
     if (act === 'reaction-chip') { toggleReaction(id, el.getAttribute('data-emoji') || ''); return; }
     if (act === 'reply-message') { startMessageReply(id); return; }
     if (act === 'cancel-message-reply') { cancelMessageReply(); return; }
+    if (act === 'edit-message') { openEditMessageSheet(id); return; }
+    if (act === 'save-message-edit') { saveMessageEdit(id); return; }
+    if (act === 'cancel-message-edit') { closeSheet(); return; }
+    if (act === 'copy-message') {
+      var copyMsg = chatMessageCopyText(id);
+      closeSheet();
+      if (!copyMsg) { toast('Нечего скопировать'); return; }
+      copyText(copyMsg).then(function (ok) {
+        toast(ok === false ? 'Не удалось скопировать' : 'Скопировано');
+      });
+      return;
+    }
+    if (act === 'report-message') { reportSheet('message', id, 'Пожаловаться на сообщение'); return; }
     if (act === 'ask-delete-message') { openDeleteMessageSheet(id); return; }
     if (act === 'confirm-delete-message') { deleteOwnMessage(id); return; }
     if (act === 'cancel-delete-message') { closeSheet(); return; }
@@ -11550,7 +12033,10 @@
       ev.preventDefault();
       cancelChatLongPress();
       var msgId = bubble.getAttribute('data-msg');
-      if (msgId) openReactionPicker(msgId);
+      if (msgId) {
+        chatLongPressUntil = Date.now() + 700;
+        openReactionPicker(msgId);
+      }
     });
     document.addEventListener('focusout', function (ev) {
       var t = ev.target;
