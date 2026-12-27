@@ -2645,10 +2645,35 @@ html:is([data-theme="dark"], [data-theme="light"]) .story-viewer .story-like-btn
 }
 
 .group-peer {
-  cursor: default;
+  cursor: pointer;
 }
 
 .group-leave-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.group-member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  flex: none;
+}
+
+.group-member-role {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.group-member-remove {
   flex: none;
   white-space: nowrap;
 }

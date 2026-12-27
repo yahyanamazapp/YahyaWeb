@@ -134,6 +134,10 @@
   var storyReplyBusy = false;
   var storyLikeBusy = {};
   var groupLeaveBusy = false;
+  var groupMembersSeq = 0;
+  var groupMembersSheet = null;
+  var groupAddSheet = null;
+  var groupMemberBusy = false;
   var storySwipe = null;
   var storySwipeGuardUntil = 0;
   var storySwipeResetTimer = null;
@@ -999,6 +1003,10 @@
     state.groupMessagesSig = '';
     state.groupSending = false;
     groupLeaveBusy = false;
+    groupMembersSeq = 0;
+    groupMembersSheet = null;
+    groupAddSheet = null;
+    groupMemberBusy = false;
     state.activeChatId = null;
     state.chatOther = null;
     state.messages = [];
@@ -5502,6 +5510,48 @@
     return null;
   }
 
+  function computeGroupMemberIds(rows, creatorId) {
+    var members = {};
+    if (creatorId) members[creatorId] = true;
+    var sorted = (rows || []).slice().sort(function (a, b) {
+      return (new Date(a && a.created_at).getTime() || 0) - (new Date(b && b.created_at).getTime() || 0);
+    });
+    for (var i = 0; i < sorted.length; i++) {
+      var row = sorted[i];
+      if (!row) continue;
+      var t = String(row.text || '');
+      if (t.indexOf(GROUP_MEMBER_PREFIX) === 0) {
+        var uid = t.slice(GROUP_MEMBER_PREFIX.length).trim();
+        if (uid) members[uid] = true;
+      } else if (t.indexOf(GROUP_LEAVE_PREFIX) === 0) {
+        if (row.author_id) delete members[row.author_id];
+      }
+    }
+    return Object.keys(members);
+  }
+
+  function loadGroupMembership(gid, creatorId) {
+    var g = (state.activeGroup && state.activeGroup.id === gid) ? state.activeGroup : findGroup(gid);
+    var cid = creatorId || (g && g.creatorId) || '';
+    var qMember = sb.from('social_comments')
+      .select('id, author_id, text, created_at')
+      .eq('post_id', gid)
+      .like('text', GROUP_MEMBER_PREFIX + '%')
+      .limit(500);
+    var qLeave = sb.from('social_comments')
+      .select('id, author_id, text, created_at')
+      .eq('post_id', gid)
+      .like('text', GROUP_LEAVE_PREFIX + '%')
+      .limit(500);
+    return Promise.all([qMember, qLeave]).then(function (out) {
+      var err = (out[0] && out[0].error) || (out[1] && out[1].error);
+      if (err) throw err;
+      var rows = ((out[0] && out[0].data) || []).concat((out[1] && out[1].data) || []);
+      var memberIds = computeGroupMemberIds(rows, cid);
+      return { memberIds: memberIds, memberCount: memberIds.length };
+    });
+  }
+
   function loadGroups() {
     if (!me) return Promise.resolve();
     if (state.groupsBusy && state.groupsPromise) return state.groupsPromise;
@@ -5513,26 +5563,43 @@
       .like('text', GROUP_PREFIX + '%')
       .eq('author_id', uid);
     var qMember = sb.from('social_comments')
-      .select('post_id')
+      .select('post_id, created_at')
       .eq('text', GROUP_MEMBER_PREFIX + uid)
       .limit(200);
     var qLeave = sb.from('social_comments')
-      .select('post_id')
+      .select('post_id, created_at')
       .eq('author_id', uid)
       .like('text', GROUP_LEAVE_PREFIX + '%')
       .limit(200);
     var p = Promise.all([qOwn, qMember, qLeave]).then(function (out) {
-      var leftIds = {};
-      ((out[2] && out[2].data) || []).forEach(function (r) { if (r && r.post_id) leftIds[r.post_id] = true; });
+      var leftTs = {};
+      ((out[2] && out[2].data) || []).forEach(function (r) {
+        if (!r || !r.post_id) return;
+        var t = new Date(r.created_at).getTime() || 0;
+        if (!leftTs[r.post_id] || t > leftTs[r.post_id]) leftTs[r.post_id] = t;
+      });
+      var memberTs = {};
+      ((out[1] && out[1].data) || []).forEach(function (r) {
+        if (!r || !r.post_id) return;
+        var t = new Date(r.created_at).getTime() || 0;
+        if (!memberTs[r.post_id] || t > memberTs[r.post_id]) memberTs[r.post_id] = t;
+      });
       var ids = [];
       var seen = {};
       function addId(id) {
-        if (!id || seen[id] || leftIds[id]) return;
+        if (!id || seen[id]) return;
         seen[id] = true;
         ids.push(id);
       }
-      ((out[0] && out[0].data) || []).forEach(function (p) { addId(p && p.id); });
-      ((out[1] && out[1].data) || []).forEach(function (r) { addId(r && r.post_id); });
+      ((out[0] && out[0].data) || []).forEach(function (p) {
+        if (!p || !p.id) return;
+        if (leftTs[p.id]) return;
+        addId(p.id);
+      });
+      Object.keys(memberTs).forEach(function (gid) {
+        if (leftTs[gid] && leftTs[gid] >= memberTs[gid]) return;
+        addId(gid);
+      });
       if (!ids.length) return { groupsRes: { data: [] }, msgsRes: { data: [] } };
       var qGroups = sb.from('social_posts')
         .select('id, author_id, text, created_at')
@@ -5780,9 +5847,7 @@
   function parseGroupComments(rows, gid) {
     var g = state.activeGroup || {};
     var creatorId = g.creatorId || '';
-    var members = {};
-    if (creatorId) members[creatorId] = true;
-    var left = {};
+    var markerRows = [];
     var messages = [];
     var ids = {};
     var reactionRows = [];
@@ -5791,12 +5856,11 @@
       if (!row || !row.text) continue;
       var t = String(row.text);
       if (t.indexOf(GROUP_MEMBER_PREFIX) === 0) {
-        var uid = t.slice(GROUP_MEMBER_PREFIX.length).trim();
-        if (uid) members[uid] = true;
+        markerRows.push(row);
         continue;
       }
       if (t.indexOf(GROUP_LEAVE_PREFIX) === 0) {
-        left[row.author_id] = true;
+        markerRows.push(row);
         continue;
       }
       if (t.indexOf(GROUP_MSG_PREFIX) !== 0) continue;
@@ -5849,7 +5913,7 @@
       if (found === -1) arr.push(entry);
       else if ((new Date(rr.row.created_at).getTime() || 0) >= (new Date(arr[found].createdAt).getTime() || 0)) arr[found] = entry;
     }
-    var memberIds = Object.keys(members).filter(function (uid) { return !left[uid]; });
+    var memberIds = computeGroupMemberIds(markerRows, creatorId);
     return { messages: messages, reactions: reactions, memberIds: memberIds, memberCount: memberIds.length };
   }
 
@@ -5890,9 +5954,26 @@
         .order('created_at', { ascending: false })
         .limit(500);
     }
-    req.then(function (res) {
+    Promise.all([
+      Promise.resolve(req).catch(function () { return null; }),
+      loadGroupMembership(gid).catch(function () { return null; })
+    ]).then(function (out) {
+      var res = out[0];
+      var membership = out[1];
       if (state.view !== 'group' || state.activeGroupId !== gid) return;
       if (!res || res.error) return;
+      var g = state.activeGroup;
+      if (membership && g && g.creatorId && g.creatorId !== me.id && membership.memberIds.indexOf(me.id) === -1) {
+        exitRemovedFromGroup(gid);
+        return;
+      }
+      if (membership && g && membership.memberCount > 0) {
+        if (g.memberCount !== membership.memberCount) {
+          g.memberCount = membership.memberCount;
+          updateGroupHeaderUi();
+        }
+        updateGroupMemberCountLocal(gid, membership.memberCount);
+      }
       var rows = (res.data || []).slice();
       if (!anchorAt) rows.reverse();
       var parsed = parseGroupComments(rows, gid);
@@ -5900,14 +5981,6 @@
       for (var s = 0; s < rows.length; s++) sigParts.push(rows[s].id + ':' + rows[s].text);
       var sig = sigParts.join('|');
       var changed = sig !== state.groupMessagesSig;
-      var g = state.activeGroup;
-      if (g) {
-        var nextCount = parsed.memberCount;
-        if (nextCount > 0 && g.memberCount !== nextCount) {
-          g.memberCount = nextCount;
-          updateGroupHeaderUi();
-        }
-      }
       if (changed) {
         state.groupMessagesSig = sig;
         state.groupMessages = parsed.messages;
@@ -5957,13 +6030,13 @@
     root.innerHTML =
       '<div class="chat-head group-chat-head">' +
         '<button type="button" class="icon-btn plain" data-act="back-chats" aria-label="Назад">' + ICON.back + '</button>' +
-        '<div class="chat-peer group-peer">' +
+        '<button type="button" class="chat-peer group-peer" data-act="open-group-members" data-id="' + esc(state.activeGroupId) + '" aria-label="Участники группы">' +
           '<span class="avatar avatar-sm group-avatar" id="groupHeaderAvatar">' + esc(groupInitial(g.name)) + '</span>' +
           '<span class="chat-peer-text">' +
             '<span class="chat-peer-name" id="groupName">' + esc(g.name || 'Группа') + '</span>' +
             '<span class="chat-peer-nick" id="groupMemberCount">' + (g.memberCount ? esc(membersWord(g.memberCount)) : '') + '</span>' +
           '</span>' +
-        '</div>' +
+        '</button>' +
         '<button type="button" class="icon-btn plain chat-mute-btn" data-act="toggle-mute-group" data-id="' + esc(state.activeGroupId) + '" aria-label="' + (isGroupMuted(state.activeGroupId) ? 'Включить уведомления' : 'Отключить уведомления') + '">' + (isGroupMuted(state.activeGroupId) ? ICON.bellOff : ICON.bell) + '</button>' +
         '<button type="button" class="btn small group-leave-btn" data-act="leave-group">Выйти</button>' +
       '</div>' +
@@ -6109,6 +6182,342 @@
       toast('Нет связи с сервером');
       loadGroupMessages(false);
     });
+  }
+
+  function updateGroupMemberCountLocal(gid, count) {
+    if (!gid || !count || count < 1) return;
+    for (var i = 0; i < state.groups.length; i++) {
+      if (state.groups[i].id === gid) state.groups[i].memberCount = count;
+    }
+    if (state.activeGroup && state.activeGroup.id === gid && state.activeGroup.memberCount !== count) {
+      state.activeGroup.memberCount = count;
+      if (state.activeGroupId === gid) updateGroupHeaderUi();
+    }
+  }
+
+  function exitRemovedFromGroup(gid) {
+    stopChatPolling();
+    closeSheet();
+    if (state.activeGroupId === gid) {
+      state.groups = (state.groups || []).filter(function (g) { return g.id !== gid; });
+      state.activeGroupId = null;
+      state.activeGroup = null;
+      state.groupMessages = [];
+      state.groupReactions = {};
+      state.groupMessagesSig = '';
+      state.chatReply = null;
+      state.view = 'chats';
+      state.chatsLoaded = false;
+      state.groupsLoaded = false;
+    }
+    toast('Вас исключили из группы');
+    render();
+  }
+
+  function loadGroupMemberProfiles(ids) {
+    var profiles = {};
+    var need = [];
+    (ids || []).forEach(function (uid) {
+      if (!uid) return;
+      if (me && uid === me.id) {
+        profiles[uid] = { id: me.id, nick: me.nick || '', name: me.name || '', gender: me.gender || 'm', avatar_url: me.avatar_url || '' };
+        return;
+      }
+      var known = findProfile(uid);
+      if (known && (known.nick || known.name)) {
+        profiles[uid] = known;
+        return;
+      }
+      need.push(uid);
+    });
+    if (!need.length) return Promise.resolve(profiles);
+    return sb.from('social_profiles')
+      .select('id, nick, name, gender, avatar_url')
+      .in('id', need.slice(0, 200))
+      .then(function (res) {
+        if (res && !res.error) {
+          (res.data || []).forEach(function (p) { if (p && p.id) profiles[p.id] = p; });
+        }
+        return profiles;
+      }).catch(function () { return profiles; });
+  }
+
+  function openGroupMembers() {
+    if (!me || !state.activeGroupId) return;
+    var gid = state.activeGroupId;
+    var seq = ++groupMembersSeq;
+    var gm = { groupId: gid, loading: true, error: false, loaded: false, memberIds: [], members: [] };
+    groupMembersSheet = gm;
+    groupAddSheet = null;
+    renderGroupMembersSheet();
+    loadGroupInfo(gid).then(function () {
+      if (seq !== groupMembersSeq || groupMembersSheet !== gm) return;
+      return loadGroupMembership(gid);
+    }).then(function (membership) {
+      if (!membership || seq !== groupMembersSeq || groupMembersSheet !== gm) return;
+      gm.memberIds = membership.memberIds.slice();
+      return loadGroupMemberProfiles(gm.memberIds).then(function (profiles) {
+        if (seq !== groupMembersSeq || groupMembersSheet !== gm) return;
+        var g = (state.activeGroup && state.activeGroup.id === gid) ? state.activeGroup : findGroup(gid);
+        var ownerId = (g && g.creatorId) || '';
+        var rows = [];
+        for (var i = 0; i < gm.memberIds.length; i++) {
+          var uid = gm.memberIds[i];
+          var p = profiles[uid] || findProfile(uid) || { id: uid, nick: '', name: 'Пользователь', gender: 'm', avatar_url: '' };
+          rows.push({ id: uid, profile: p });
+        }
+        rows.sort(function (a, b) {
+          if (a.id === ownerId) return -1;
+          if (b.id === ownerId) return 1;
+          var na = String(a.profile.name || a.profile.nick || '').toLowerCase();
+          var nb = String(b.profile.name || b.profile.nick || '').toLowerCase();
+          return na < nb ? -1 : (na > nb ? 1 : 0);
+        });
+        gm.members = rows;
+        gm.memberIds = rows.map(function (r) { return r.id; });
+        gm.loading = false;
+        gm.loaded = true;
+        updateGroupMemberCountLocal(gid, rows.length);
+        renderGroupMembersSheet();
+      });
+    }).catch(function () {
+      if (seq !== groupMembersSeq || groupMembersSheet !== gm) return;
+      gm.loading = false;
+      gm.error = true;
+      gm.loaded = true;
+      renderGroupMembersSheet();
+    });
+  }
+
+  function renderGroupMembersSheet() {
+    var gm = groupMembersSheet;
+    if (!gm) return;
+    var g = (state.activeGroup && state.activeGroup.id === gm.groupId) ? state.activeGroup : findGroup(gm.groupId);
+    var isCreator = !!(me && g && g.creatorId && g.creatorId === me.id);
+    var html = '<div class="group-members">';
+    if (gm.loading) {
+      html += '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
+    } else if (gm.error) {
+      html += '<p class="hint" style="padding:0">Не удалось загрузить участников.</p>';
+    } else {
+      html += '<p class="hint" style="padding:0">' + esc((g && g.name) || 'Группа') + ' · ' + esc(membersWord(gm.members.length)) + '</p>';
+      html += '<div class="group-pick-list group-member-list">';
+      for (var i = 0; i < gm.members.length; i++) {
+        var row = gm.members[i];
+        var p = row.profile || { id: row.id, nick: '', name: 'Пользователь', gender: 'm', avatar_url: '' };
+        var owner = !!(g && row.id === g.creatorId);
+        html += '<div class="group-member-row">' +
+          avatarHtml(p, 'sm') +
+          '<span class="group-pick-text">' +
+            '<span class="person-name">' + esc(p.name || p.nick || 'Пользователь') + '</span>' +
+            '<span class="person-sub">@' + esc(p.nick || '') + '</span>' +
+          '</span>' +
+          (owner
+            ? '<span class="group-member-role">Создатель</span>'
+            : (isCreator
+              ? '<button type="button" class="btn small group-member-remove" data-act="ask-remove-group-member" data-id="' + esc(row.id) + '">Исключить</button>'
+              : '')) +
+        '</div>';
+      }
+      html += '</div>';
+      if (isCreator) {
+        html += '<div class="card-actions"><button type="button" class="btn gold small" data-act="open-group-add">Добавить участников</button></div>';
+      }
+    }
+    html += '</div>';
+    openSheet('Участники', html);
+  }
+
+  function openGroupAddMembers() {
+    if (!me || !state.activeGroupId) return;
+    var g = state.activeGroup || {};
+    if (g.creatorId !== me.id) return;
+    var gid = state.activeGroupId;
+    var ga = { groupId: gid, loading: true, error: false, people: [], selected: {}, busy: false, memberIds: [] };
+    groupAddSheet = ga;
+    renderGroupAddSheet();
+    var membersPromise;
+    if (groupMembersSheet && groupMembersSheet.groupId === gid && groupMembersSheet.loaded) {
+      membersPromise = Promise.resolve(groupMembersSheet.memberIds || []);
+    } else {
+      membersPromise = loadGroupMembership(gid).then(function (m) { return m.memberIds; }).catch(function () { return []; });
+    }
+    Promise.all([membersPromise, loadMutualProfiles()]).then(function (out) {
+      if (groupAddSheet !== ga) return;
+      var present = {};
+      (out[0] || []).forEach(function (uid) { if (uid) present[uid] = true; });
+      ga.memberIds = out[0] || [];
+      ga.people = (out[1] || []).filter(function (p) { return p && p.id && !present[p.id]; });
+      ga.loading = false;
+      renderGroupAddSheet();
+    }).catch(function () {
+      if (groupAddSheet !== ga) return;
+      ga.loading = false;
+      ga.error = true;
+      renderGroupAddSheet();
+    });
+  }
+
+  function selectedGroupAddCount() {
+    var ga = groupAddSheet;
+    if (!ga) return 0;
+    var n = 0;
+    Object.keys(ga.selected).forEach(function (k) { if (ga.selected[k]) n++; });
+    return n;
+  }
+
+  function renderGroupAddSheet() {
+    var ga = groupAddSheet;
+    if (!ga) return;
+    var count = selectedGroupAddCount();
+    var html = '<div class="group-create">' +
+      '<p class="hint" style="padding:0">Только взаимные подписки: кто подписан на вас и на кого подписаны вы.</p>';
+    if (ga.loading) {
+      html += '<div class="social-center" style="padding:26px 0"><div class="progress-spinner"></div></div>';
+    } else if (ga.error) {
+      html += '<p class="hint" style="padding:0">Не удалось загрузить список пользователей.</p>';
+    } else if (!ga.people.length) {
+      html += '<p class="hint" style="padding:0">Некого добавить: все ваши взаимные подписки уже в группе.</p>';
+    } else {
+      html += '<div class="group-pick-list">';
+      for (var i = 0; i < ga.people.length; i++) {
+        var p = ga.people[i];
+        var sel = !!ga.selected[p.id];
+        html += '<button type="button" class="group-pick-row' + (sel ? ' selected' : '') + '" data-act="toggle-group-add-pick" data-id="' + esc(p.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+          avatarHtml(p, 'sm') +
+          '<span class="group-pick-text">' +
+            '<span class="person-name">' + esc(p.name || p.nick) + '</span>' +
+            '<span class="person-sub">@' + esc(p.nick) + '</span>' +
+          '</span>' +
+          '<span class="group-pick-check">' + (sel ? '✓' : '') + '</span>' +
+        '</button>';
+      }
+      html += '</div>';
+    }
+    html += '<div class="group-create-foot">' +
+      '<span class="hint" id="groupAddCount" style="padding:0">Выбрано: ' + count + '</span>' +
+      '<button type="button" class="btn gold small" id="groupAddBtn" data-act="confirm-group-add"' + (ga.busy || !count ? ' disabled' : '') + '>' + (ga.busy ? 'Добавляем…' : 'Добавить') + '</button>' +
+    '</div></div>';
+    openSheet('Добавить участников', html);
+  }
+
+  function toggleGroupAddPick(userId) {
+    var ga = groupAddSheet;
+    if (!ga || !userId || ga.busy) return;
+    var allowed = false;
+    for (var i = 0; i < ga.people.length; i++) {
+      if (ga.people[i] && ga.people[i].id === userId) { allowed = true; break; }
+    }
+    if (!allowed) return;
+    if (ga.selected[userId]) delete ga.selected[userId];
+    else ga.selected[userId] = true;
+    var rows = document.querySelectorAll('#socialSheetBody .group-pick-row');
+    for (var j = 0; j < rows.length; j++) {
+      if (rows[j].getAttribute('data-id') !== userId) continue;
+      var on = !!ga.selected[userId];
+      rows[j].classList.toggle('selected', on);
+      rows[j].setAttribute('aria-pressed', on ? 'true' : 'false');
+      var chk = rows[j].querySelector('.group-pick-check');
+      if (chk) chk.textContent = on ? '✓' : '';
+    }
+    var cnt = $('groupAddCount');
+    if (cnt) cnt.textContent = 'Выбрано: ' + selectedGroupAddCount();
+    var btn = $('groupAddBtn');
+    if (btn) btn.disabled = !selectedGroupAddCount();
+  }
+
+  function addSelectedGroupMembers() {
+    var ga = groupAddSheet;
+    if (!me || !ga || ga.busy) return;
+    var gid = ga.groupId;
+    var g = (state.activeGroup && state.activeGroup.id === gid) ? state.activeGroup : findGroup(gid);
+    if (!g || g.creatorId !== me.id) return;
+    var allowed = {};
+    (ga.people || []).forEach(function (p) { if (p && p.id) allowed[p.id] = true; });
+    var ids = Object.keys(ga.selected).filter(function (uid) { return ga.selected[uid] && allowed[uid]; });
+    if (!ids.length) { toast('Выберите, кого добавить'); return; }
+    ga.busy = true;
+    renderGroupAddSheet();
+    var rows = ids.map(function (uid) {
+      return { post_id: gid, author_id: me.id, text: GROUP_MEMBER_PREFIX + uid };
+    });
+    sb.from('social_comments').insert(rows).then(function (res) {
+      if (res && res.error) throw res.error;
+      ga.busy = false;
+      if (g.memberCount) updateGroupMemberCountLocal(gid, g.memberCount + ids.length);
+      toast('Участники добавлены');
+      if (state.view === 'group' && state.activeGroupId === gid) {
+        openGroupMembers();
+        loadGroupMessages(false);
+      } else {
+        groupAddSheet = null;
+        closeSheet();
+      }
+      loadGroups();
+    }).catch(function () {
+      ga.busy = false;
+      if (groupAddSheet === ga) renderGroupAddSheet();
+      toast('Не удалось добавить участников');
+    });
+  }
+
+  function findGroupMemberRow(userId) {
+    var gm = groupMembersSheet;
+    if (!gm || !gm.members) return null;
+    for (var i = 0; i < gm.members.length; i++) {
+      if (gm.members[i].id === userId) return gm.members[i];
+    }
+    return null;
+  }
+
+  function openRemoveGroupMemberSheet(userId) {
+    if (!me || !state.activeGroupId || !userId || groupMemberBusy) return;
+    var g = state.activeGroup || {};
+    if (g.creatorId !== me.id) return;
+    var row = findGroupMemberRow(userId);
+    var p = (row && row.profile) || findProfile(userId) || { id: userId, nick: '', name: '' };
+    var name = p.name || p.nick || 'пользователя';
+    var html = '<div class="form-stack">' +
+      '<p class="hint" style="padding:0">Исключить ' + esc(name) + ' из группы «' + esc(g.name || 'Группа') + '»? Исключённый перестанет видеть новые сообщения группы.</p>' +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn gold small" data-act="confirm-remove-group-member" data-id="' + esc(userId) + '">Исключить</button>' +
+        '<button type="button" class="btn small" data-act="cancel-remove-group-member">Отмена</button>' +
+      '</div>' +
+    '</div>';
+    openSheet('Исключить участника', html);
+  }
+
+  function removeGroupMember(userId) {
+    if (!me || !state.activeGroupId || !userId || groupMemberBusy) return;
+    var gid = state.activeGroupId;
+    var g = state.activeGroup || {};
+    if (g.creatorId !== me.id) return;
+    groupMemberBusy = true;
+    sb.from('social_comments')
+      .delete()
+      .eq('post_id', gid)
+      .eq('text', GROUP_MEMBER_PREFIX + userId)
+      .then(function (res) {
+        groupMemberBusy = false;
+        if (res && res.error) {
+          toast('Не удалось исключить участника');
+          openRemoveGroupMemberSheet(userId);
+          return;
+        }
+        if (g.memberCount) updateGroupMemberCountLocal(gid, Math.max(1, g.memberCount - 1));
+        toast('Участник исключён');
+        if (state.view === 'group' && state.activeGroupId === gid) {
+          openGroupMembers();
+          loadGroupMessages(false);
+        } else {
+          closeSheet();
+        }
+        loadGroups();
+      }).catch(function () {
+        groupMemberBusy = false;
+        toast('Нет связи с сервером');
+        if (state.activeGroupId === gid && groupMembersSheet) renderGroupMembersSheet();
+      });
   }
 
   function openLeaveGroupSheet() {
@@ -7232,6 +7641,8 @@
     }
     if (state.storyCreate) resetStoryCreate();
     if (state.groupCreate) state.groupCreate = null;
+    groupMembersSheet = null;
+    groupAddSheet = null;
     profileLinkDraft = null;
     resetHighlightSheets();
     forwardSeq++;
@@ -10779,6 +11190,17 @@
     if (act === 'leave-group') { openLeaveGroupSheet(); return; }
     if (act === 'confirm-leave-group') { leaveGroup(); return; }
     if (act === 'cancel-leave-group') { closeSheet(); return; }
+    if (act === 'open-group-members') { openGroupMembers(); return; }
+    if (act === 'open-group-add') { openGroupAddMembers(); return; }
+    if (act === 'toggle-group-add-pick') { toggleGroupAddPick(id); return; }
+    if (act === 'confirm-group-add') { addSelectedGroupMembers(); return; }
+    if (act === 'ask-remove-group-member') { openRemoveGroupMemberSheet(id); return; }
+    if (act === 'confirm-remove-group-member') { removeGroupMember(id); return; }
+    if (act === 'cancel-remove-group-member') {
+      if (groupMembersSheet) renderGroupMembersSheet();
+      else openGroupMembers();
+      return;
+    }
     if (act === 'back-chats') {
       stopChatPolling();
       state.view = 'chats';
