@@ -1,0 +1,70 @@
+name: Fetch Instagram reels
+
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-ig-reels.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m pip install --quiet yt-dlp
+      - name: Download reels
+        run: |
+          mkdir -p _raw _tmp
+          python3 - <<'PY'
+          import subprocess, os, json
+          items = {
+            'doors': 'https://www.instagram.com/reel/Df_NvkBRHzf/',
+            'father': 'https://www.instagram.com/reel/DgfPcQRP_0R/',
+            'newdua': 'https://www.instagram.com/reel/DgTNqOYO-fA/',
+            'names99': 'https://www.instagram.com/reel/DfRial_oitT/',
+          }
+          for name, url in items.items():
+              dst = f'_raw/{name}.%(ext)s'
+              cmd = ['yt-dlp', '--no-warnings', '--no-playlist', '-o', dst, url]
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              print('===', name, 'exit', r.returncode)
+              print(r.stdout[-3000:])
+              print(r.stderr[-3000:])
+          PY
+          ls -lh _raw
+          for f in _raw/*; do echo "FILE $f"; ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of default=nw=1 "$f" || true; done
+      - name: Make previews
+        run: |
+          python3 - <<'PY'
+          import subprocess, glob, os, json
+          for f in sorted(glob.glob('_raw/*')):
+              if not os.path.isfile(f): continue
+              name = os.path.splitext(os.path.basename(f))[0]
+              out = subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','json',f], text=True)
+              dur = float(json.loads(out)['format']['duration'])
+              print(name, 'duration', dur)
+              base = '_tmp/' + name
+              if name == 'names99':
+                  subprocess.run(['ffmpeg','-y','-i',f,'-vf','fps=1/2,scale=270:-1,tile=4x4','-frames:v','24',base+'_frames_%02d.jpg'])
+              else:
+                  for i in range(8):
+                      t = max(0, dur * (i + 0.5) / 8)
+                      subprocess.run(['ffmpeg','-y','-ss',str(t),'-i',f,'-frames:v','1','-q:v','3',base+f'_f{i+1}.jpg'])
+              subprocess.run(['ffmpeg','-y','-i',f,'-vn','-acodec','libmp3lame','-b:a','96k',base+'.mp3'])
+          PY
+          ls -lh _tmp | head -120
+      - name: Commit previews and audio
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _tmp
+          git commit -m "Fetch Instagram reference reels previews and audio" || true
+          git push
