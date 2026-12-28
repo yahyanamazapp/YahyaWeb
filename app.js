@@ -4529,9 +4529,10 @@
     var available = bottom - top;
     var totalCount = chapter.count || 0;
     var arabicText = chapter.arabic && chapter.arabic[ayah] ? String(chapter.arabic[ayah]) : '';
+    var transcriptionText = chapter.translit && chapter.translit[ayah] ? String(chapter.translit[ayah]) : '';
     var translationText = chapter.translation && chapter.translation[ayah] ? String(chapter.translation[ayah]) : '';
 
-    function layout(scale, withTranslation) {
+    function layout(scale, withTranslation, withTranscription) {
       var blocks = [];
       blocks.push({
         text: 'Аят ' + ayah + ' из ' + totalCount,
@@ -4549,6 +4550,16 @@
           lineHeight: Math.round(106 * scale),
           gap: Math.round(24 * scale),
           rtl: true
+        });
+      }
+      if (withTranscription && transcriptionText) {
+        blocks.push({
+          text: transcriptionText,
+          font: 'italic 500 ' + Math.round(30 * scale) + 'px ' + sans,
+          color: '#e9c375',
+          lineHeight: Math.round(46 * scale),
+          gap: Math.round(18 * scale),
+          rtl: false
         });
       }
       if (withTranslation && translationText) {
@@ -4575,18 +4586,19 @@
 
     var scale = 1;
     var withTranslation = !!translationText;
-    var result = layout(scale, withTranslation);
-    while (scale > 0.34 && result.totalHeight > available) {
+    var withTranscription = !!transcriptionText;
+    var result = layout(scale, withTranslation, withTranscription);
+    while (scale > 0.32 && result.totalHeight > available) {
       scale -= 0.04;
-      result = layout(scale, withTranslation);
+      result = layout(scale, withTranslation, withTranscription);
     }
     if (result.totalHeight > available && withTranslation) {
       withTranslation = false;
       scale = 1;
-      result = layout(scale, withTranslation);
-      while (scale > 0.36 && result.totalHeight > available) {
+      result = layout(scale, withTranslation, withTranscription);
+      while (scale > 0.3 && result.totalHeight > available) {
         scale -= 0.04;
-        result = layout(scale, withTranslation);
+        result = layout(scale, withTranslation, withTranscription);
       }
     }
 
