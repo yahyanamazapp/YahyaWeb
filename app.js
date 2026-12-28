@@ -315,6 +315,9 @@
     hadithFavOnly: false,
     duaQuery: '',
     duaFavOnly: false,
+    learnedDuas: storeGet('learnedDuas', []),
+    duaCardId: null,
+    duaCardFlipped: false,
     expandedDuas: {},
     names: [],
     namesQuery: '',
@@ -2024,6 +2027,7 @@
     else if (state.tab === 'qibla') renderQibla(view);
     else if (state.tab === 'hadiths') renderHadiths(view);
     else if (state.tab === 'duas') renderDuas(view);
+    else if (state.tab === 'duacards') renderDuaCards(view);
     else if (state.tab === 'myduas') renderMyDuas(view);
     else renderTasbih(view);
   }
@@ -2855,7 +2859,10 @@
 
   function renderDuas(root) {
     root.innerHTML =
-      '<button type="button" class="btn gold myduas-open-btn" id="myDuasBtn">Мои дуа</button>' +
+      '<div class="dua-top-actions">' +
+        '<button type="button" class="btn gold myduas-open-btn" id="myDuasBtn">Мои дуа</button>' +
+        '<button type="button" class="btn myduas-open-btn" id="duasLearnBtn">Учить карточками</button>' +
+      '</div>' +
       '<div class="search-bar">' +
         '<input id="duaSearch" class="search-input" type="search" placeholder="Поиск по дуа" value="' + esc(state.duaQuery) + '" autocomplete="off">' +
         '<button type="button" id="duaFavFilter" class="icon-btn' + (state.duaFavOnly ? ' active' : '') + '" aria-label="Только избранные">' + ICONS.heartFill + '</button>' +
@@ -2867,6 +2874,15 @@
         state.myDuaFormOpen = false;
         state.myDuaEditingId = null;
         state.tab = 'myduas';
+        render();
+      });
+    }
+    var duasLearnBtn = document.getElementById('duasLearnBtn');
+    if (duasLearnBtn) {
+      duasLearnBtn.addEventListener('click', function () {
+        state.duaCardId = null;
+        state.duaCardFlipped = false;
+        state.tab = 'duacards';
         render();
       });
     }
@@ -2914,17 +2930,20 @@
     var list = document.getElementById('duaList');
     if (!list) return;
     var favs = getDuaFavs();
+    var learned = learnedDuaList();
     var query = norm(state.duaQuery);
     var html = '';
     for (var i = 0; i < state.duas.length; i++) {
       var dua = state.duas[i];
       if (!dua || !dua.id) continue;
       var fav = favs.indexOf(dua.id) !== -1;
+      var isLearned = learned.indexOf(dua.id) !== -1;
       if (state.duaFavOnly && !fav) continue;
       var haystack = norm([dua.translation, dua.transcription, dua.source].join(' '));
       if (query && haystack.indexOf(query) === -1) continue;
       html +=
         '<div class="card" data-dua="' + esc(dua.id) + '">' +
+          (isLearned ? '<p class="dua-learned">✓ Выучено</p>' : '') +
           duaToggleHtml(dua) +
           '<p class="card-text">' + escBr(dua.translation || '') + '</p>' +
           (dua.source ? '<p class="card-source">' + esc(dua.source) + '</p>' : '') +
@@ -2960,6 +2979,180 @@
         var active = updated.indexOf(id) !== -1;
         button.classList.toggle('active', active);
         button.innerHTML = active ? ICONS.heartFill : ICONS.heart;
+      });
+    }
+  }
+
+  // MARK: - Dua trainer
+
+  function duaTrainerItems() {
+    var out = [];
+    for (var i = 0; i < state.duas.length; i++) {
+      var dua = state.duas[i];
+      if (dua && dua.id) out.push(dua);
+    }
+    return out;
+  }
+
+  function learnedDuaList() {
+    if (!Array.isArray(state.learnedDuas)) return [];
+    var items = duaTrainerItems();
+    var out = [];
+    for (var i = 0; i < state.learnedDuas.length; i++) {
+      var id = String(state.learnedDuas[i] || '');
+      if (!id || out.indexOf(id) !== -1) continue;
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].id === id) {
+          out.push(id);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  function duaIsLearned(id) {
+    return learnedDuaList().indexOf(String(id)) !== -1;
+  }
+
+  function markDuaLearned(id) {
+    id = String(id || '');
+    if (!id) return;
+    var list = learnedDuaList();
+    if (list.indexOf(id) === -1) {
+      list.push(id);
+      state.learnedDuas = list;
+      storeSet('learnedDuas', list);
+    }
+  }
+
+  function firstUnlearnedDua() {
+    var items = duaTrainerItems();
+    var learned = learnedDuaList();
+    for (var i = 0; i < items.length; i++) {
+      if (learned.indexOf(items[i].id) === -1) return items[i];
+    }
+    return null;
+  }
+
+  function nextUnlearnedDua(currentId) {
+    var items = duaTrainerItems();
+    if (!items.length) return null;
+    var learned = learnedDuaList();
+    var start = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].id === String(currentId)) {
+        start = i;
+        break;
+      }
+    }
+    for (var step = 1; step <= items.length; step++) {
+      var idx = (start + step + items.length) % items.length;
+      var item = items[idx];
+      if (learned.indexOf(item.id) === -1) return item;
+    }
+    return null;
+  }
+
+  function renderDuaCards(root) {
+    var items = duaTrainerItems();
+    var learned = learnedDuaList();
+    var total = items.length;
+    var done = learned.length;
+    var item = null;
+    if (state.duaCardId != null) {
+      var found = findDua(String(state.duaCardId));
+      if (found && !duaIsLearned(found.id)) item = found;
+    }
+    if (!item) item = firstUnlearnedDua();
+    state.duaCardId = item ? item.id : null;
+    var percent = total ? Math.round(done * 100 / total) : 0;
+    var cardHtml;
+    if (!item) {
+      if (!total) {
+        cardHtml =
+          '<div class="card name-cards-done">' +
+            '<p class="name-title">Дуа загружаются…</p>' +
+            '<p class="card-text muted">Если долго не появляются — проверьте интернет.</p>' +
+          '</div>';
+      } else {
+        cardHtml =
+          '<div class="card name-cards-done">' +
+            '<p class="name-title">Все дуа выучены</p>' +
+            '<p class="card-text muted">Вы отметили все дуа как выученные.</p>' +
+          '</div>';
+      }
+    } else {
+      cardHtml =
+        '<div class="name-card-stage">' +
+          '<button type="button" class="name-flip dua-flip" id="duaFlipCard" aria-label="Перевернуть карточку">' +
+            '<span class="name-flip-inner' + (state.duaCardFlipped ? ' flipped' : '') + '">' +
+              '<span class="name-flip-face name-flip-front dua-flip-face">' +
+                '<span class="dua-flip-body">' +
+                  '<span class="dua-flip-eyebrow">Перевод</span>' +
+                  '<span class="dua-flip-translation">' + escBr(item.translation || '') + '</span>' +
+                  '<span class="name-flip-hint">Нажмите, чтобы увидеть арабский текст</span>' +
+                '</span>' +
+              '</span>' +
+              '<span class="name-flip-face name-flip-back dua-flip-face">' +
+                '<span class="dua-flip-body">' +
+                  '<span class="arabic dua-flip-arabic">' + escBr(item.arabic || '') + '</span>' +
+                  (item.transcription ? '<span class="transcription dua-flip-transcription">' + escBr(item.transcription) + '</span>' : '') +
+                '</span>' +
+              '</span>' +
+            '</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="name-cards-actions">' +
+          '<button type="button" class="btn" id="duaUnknownBtn">Не знаю</button>' +
+          '<button type="button" class="btn gold" id="duaKnownBtn">Знаю</button>' +
+        '</div>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="duaCardsBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Учить дуа</h1>' +
+      '</div>' +
+      '<div class="name-cards-progress">Выучено ' + esc(done) + ' из ' + esc(total) + '</div>' +
+      '<div class="name-cards-track"><div class="name-cards-fill" style="width:' + percent + '%"></div></div>' +
+      cardHtml;
+
+    var back = document.getElementById('duaCardsBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.duaCardFlipped = false;
+        state.duaCardId = null;
+        state.tab = 'duas';
+        render();
+      });
+    }
+    var flip = document.getElementById('duaFlipCard');
+    if (flip) {
+      flip.addEventListener('click', function () {
+        state.duaCardFlipped = !state.duaCardFlipped;
+        var inner = flip.querySelector('.name-flip-inner');
+        if (inner) inner.classList.toggle('flipped', state.duaCardFlipped);
+      });
+    }
+    var unknown = document.getElementById('duaUnknownBtn');
+    if (unknown && item) {
+      unknown.addEventListener('click', function () {
+        var next = nextUnlearnedDua(item.id);
+        state.duaCardId = next ? next.id : null;
+        state.duaCardFlipped = false;
+        render();
+      });
+    }
+    var known = document.getElementById('duaKnownBtn');
+    if (known && item) {
+      known.addEventListener('click', function () {
+        markDuaLearned(item.id);
+        var next = nextUnlearnedDua(item.id);
+        state.duaCardId = next ? next.id : null;
+        state.duaCardFlipped = false;
+        render();
       });
     }
   }
