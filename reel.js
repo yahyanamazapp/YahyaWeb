@@ -8,6 +8,7 @@
   var SANS = '-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif';
   var GOLD = '#e9c375';
   var CREAM = '#f4f1ea';
+  var RENDER_MODE = /[?&]render=1/.test(location.search);
 
   var CAPTIONS = [
     {
@@ -1042,9 +1043,35 @@
 
   assets = null;
   var loopStarted = false;
+  var resolveReady;
+  var readyPromise = new Promise(function (resolve) { resolveReady = resolve; });
+  var frameCanvas = null;
+  var frameCtx = null;
+  var superCanvas = null;
+  var superCtx = null;
 
   function idleStatus() {
     setStatus(Math.round(DURATION) + ' секунд · MP4 · ' + (audioBuffer ? 'со звуком' : 'без звука'));
+  }
+
+  function frameDataUrl(t, quality) {
+    if (!assets) return null;
+    var SS = 2;
+    if (!superCanvas) {
+      superCanvas = document.createElement('canvas');
+      superCanvas.width = W * SS;
+      superCanvas.height = H * SS;
+      superCtx = superCanvas.getContext('2d');
+      frameCanvas = document.createElement('canvas');
+      frameCanvas.width = W;
+      frameCanvas.height = H;
+      frameCtx = frameCanvas.getContext('2d');
+      frameCtx.imageSmoothingEnabled = true;
+      frameCtx.imageSmoothingQuality = 'high';
+    }
+    drawFrame(superCtx, t, SS);
+    frameCtx.drawImage(superCanvas, 0, 0, W, H);
+    return frameCanvas.toDataURL('image/jpeg', quality || 0.96);
   }
 
   function startLoop() {
@@ -1061,8 +1088,20 @@
   }
 
   document.addEventListener('visibilitychange', function () {
+    if (RENDER_MODE) return;
     if (!document.hidden && assets) startLoop();
   });
+
+  window.__yahyaReel = {
+    drawAt: function (t) {
+      if (!assets) return;
+      drawFrame(previewCtx, t, previewScale);
+    },
+    encode: createVideo,
+    duration: DURATION,
+    ready: readyPromise,
+    frameDataUrl: frameDataUrl
+  };
 
   Promise.all([
     loadImage('assets/logo.png'),
@@ -1075,20 +1114,14 @@
     }
     if (!bgCanvas) bgCanvas = buildBackground();
     idleStatus();
-    if (document.hidden) {
-      drawFrame(previewCtx, 7, previewScale);
-    } else {
-      startLoop();
+    if (!RENDER_MODE) {
+      if (document.hidden) {
+        drawFrame(previewCtx, 7, previewScale);
+      } else {
+        startLoop();
+      }
     }
     window.__yahyaReel.duration = DURATION;
+    if (resolveReady) resolveReady({ duration: DURATION });
   });
-
-  window.__yahyaReel = {
-    drawAt: function (t) {
-      if (!assets) return;
-      drawFrame(previewCtx, t, previewScale);
-    },
-    encode: createVideo,
-    duration: DURATION
-  };
 })();

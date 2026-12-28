@@ -1,0 +1,43 @@
+name: Render reel video
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/render-reel.yml'
+      - '.github/scripts/render-reel.mjs'
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright@1.48.2
+          npx playwright install --with-deps chromium
+      - name: Serve files
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
+          sleep 1
+      - name: Render video
+        run: node .github/scripts/render-reel.mjs
+      - name: Commit video
+        run: |
+          ls -lh assets/video/yahya-reel.mp4
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/video/yahya-reel.mp4
+          if git diff --cached --quiet; then
+            echo "Video unchanged"
+          else
+            git commit -m "Render static Reel video"
+            git push
+          fi
