@@ -21,14 +21,18 @@ jobs:
         run: |
           python3 - <<'PY'
           from faster_whisper import WhisperModel
-          import os
+          import os, subprocess
+          import numpy as np
+          def load(path):
+              raw = subprocess.check_output(['ffmpeg','-nostats','-loglevel','error','-i',path,'-f','s16le','-ac','1','-ar','16000','-'])
+              return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
           model = WhisperModel("small", device="cpu", compute_type="int8")
           files = ['assets/duas/mother.mp3', 'assets/duas/father_dua.mp3', 'assets/duas/mother_dua.mp3']
           lines = []
           for f in files:
               if not os.path.exists(f):
                   continue
-              segments, info = model.transcribe(f, beam_size=1)
+              segments, info = model.transcribe(load(f), beam_size=1)
               text = " ".join(s.text.strip() for s in segments)
               lines.append(f"{f} dur={info.duration:.1f} lang={info.language} :: {text}")
           os.makedirs('_tmp', exist_ok=True)
