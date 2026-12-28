@@ -679,6 +679,10 @@ a.icon-btn {
   border-color: rgba(55, 163, 118, 0.45);
 }
 
+.name-day-card {
+  cursor: pointer;
+}
+
 /* 99 names trainer */
 .name-cards-progress {
   text-align: center;

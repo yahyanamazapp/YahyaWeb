@@ -623,6 +623,14 @@
     return state.hadiths[dayOfYearMoscow() % state.hadiths.length];
   }
 
+  function nameOfDay() {
+    if (!state.names.length) return null;
+    var now = new Date();
+    var day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+    var index = ((day % state.names.length) + state.names.length) % state.names.length;
+    return state.names[index];
+  }
+
   function getHadithFavs() {
     var favs = storeGet('hadithFavs', []);
     return Array.isArray(favs) ? favs : [];
@@ -2118,6 +2126,23 @@
     }
     var hadith = hadithOfDay();
     var hadithIndex = state.hadiths.indexOf(hadith);
+    var nameDay = nameOfDay();
+    var nameDayCard = '';
+    if (nameDay) {
+      nameDayCard =
+        '<div class="card name-day-card" id="nameOfDayCard" role="button" tabindex="0" aria-label="Имя Аллаха дня — открыть 99 имён Аллаха">' +
+          '<p class="eyebrow">Имя Аллаха дня</p>' +
+          '<div class="name-head">' +
+            '<span class="name-number">' + esc(nameDay.n) + '</span>' +
+            '<span class="arabic name-arabic">' + esc(nameDay.arabic || '') + '</span>' +
+          '</div>' +
+          '<p class="name-title">' + esc(nameDay.name || '') + '</p>' +
+          '<p class="card-text muted">' + esc(nameDay.meaning || '') + '</p>' +
+          '<div class="card-actions">' +
+            (nameDay.audio ? listenButton('name:' + nameDay.n) : '') +
+          '</div>' +
+        '</div>';
+    }
     var favs = getHadithFavs();
     var isFav = favs.indexOf(hadith) !== -1;
     var extra = state.extras[hadithIndex];
@@ -2186,7 +2211,8 @@
           '<button type="button" class="btn small" id="homeShare">' + ICONS.story + '<span>Поделиться</span></button>' +
           '<button type="button" class="icon-btn favorite-btn' + (isFav ? ' active' : '') + '" id="homeFav" aria-label="В избранное">' + (isFav ? ICONS.heartFill : ICONS.heart) + '</button>' +
         '</div>' +
-      '</div>' : '');
+      '</div>' : '') +
+      nameDayCard;
 
     bindListenButtons(root);
     var shareScheduleBtn = document.getElementById('shareScheduleBtn');
@@ -2225,6 +2251,22 @@
         var active = updated.indexOf(hadith) !== -1;
         favBtn.classList.toggle('active', active);
         favBtn.innerHTML = active ? ICONS.heartFill : ICONS.heart;
+      });
+    }
+    var nameDayEl = document.getElementById('nameOfDayCard');
+    if (nameDayEl) {
+      var openNamesFromDay = function (event) {
+        if (event && event.target && event.target.closest && event.target.closest('[data-listen]')) return;
+        state.prevTab = 'prayer';
+        state.tab = 'names';
+        render();
+      };
+      nameDayEl.addEventListener('click', openNamesFromDay);
+      nameDayEl.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target && event.target.closest && event.target.closest('[data-listen]')) return;
+        event.preventDefault();
+        openNamesFromDay();
       });
     }
   }
