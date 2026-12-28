@@ -219,6 +219,7 @@
     story: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v6m0 0-2.2-2.2M12 14.5l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10.4 5-3.2v9.6l-5-3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m13.5 6.5 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 9.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 11.5a8.2 8.2 0 0 1-12.1 7.2L4.2 19.9l1.3-3.9A8.2 8.2 0 1 1 20.2 11.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.1 8.7c.2-.4.5-.5.8-.5h.4c.2 0 .4.1.5.4l.6 1.3c.1.3 0 .5-.2.7l-.4.4c.4.9 1.1 1.6 2 2l.4-.4c.2-.2.4-.3.7-.2l1.3.6c.3.1.4.3.4.5v.4c0 .3-.1.6-.5.7-.5.2-1.1.3-1.6.1-2.4-.6-4.3-2.5-4.9-4.9-.2-.5-.1-1.1.1-1.6Z" fill="currentColor"/></svg>',
@@ -352,6 +353,7 @@
     quranReciter: storeGet('quranReciter', 'Alafasy_128kbps'),
     quranLastRead: storeGet('quranLastRead', null),
     quranReadingPlan: normalizeQuranReadingPlan(storeGet('quranReadingPlan', null)),
+    quranNotes: normalizeQuranNotes(storeGet('quranNotes', null)),
     tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -4092,6 +4094,129 @@
     return totalDays;
   }
 
+  function normalizeQuranNotes(value) {
+    var notes = {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return notes;
+    for (var key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      if (!/^\d{1,3}:\d{1,3}$/.test(key)) continue;
+      var text = String(value[key] == null ? '' : value[key]).trim().slice(0, 500);
+      if (text) notes[key] = text;
+    }
+    return notes;
+  }
+
+  function quranNoteKey(surah, ayah) {
+    return Number(surah) + ':' + Number(ayah);
+  }
+
+  function quranNoteFor(surah, ayah) {
+    var text = state.quranNotes[quranNoteKey(surah, ayah)];
+    return typeof text === 'string' ? text : '';
+  }
+
+  function saveQuranNote(surah, ayah, text) {
+    var key = quranNoteKey(surah, ayah);
+    var value = String(text == null ? '' : text).slice(0, 500).trim();
+    if (value) state.quranNotes[key] = value;
+    else delete state.quranNotes[key];
+    storeSet('quranNotes', state.quranNotes);
+  }
+
+  function closeQuranNoteSheet() {
+    var sheet = document.getElementById('quranNoteSheet');
+    if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+  }
+
+  function bindQuranNoteFrameButtons(container, surah) {
+    if (!container) return;
+    var edits = container.querySelectorAll('[data-quran-note-edit]');
+    for (var i = 0; i < edits.length; i++) {
+      edits[i].addEventListener('click', function (event) {
+        var ayah = Number(event.currentTarget.getAttribute('data-quran-note-edit'));
+        if (ayah >= 1) openQuranNoteSheet(surah, ayah);
+      });
+    }
+    var dels = container.querySelectorAll('[data-quran-note-delete]');
+    for (var j = 0; j < dels.length; j++) {
+      dels[j].addEventListener('click', function (event) {
+        var ayah = Number(event.currentTarget.getAttribute('data-quran-note-delete'));
+        if (!(ayah >= 1)) return;
+        saveQuranNote(surah, ayah, '');
+        updateQuranNoteDom(surah, ayah);
+      });
+    }
+  }
+
+  function updateQuranNoteDom(surah, ayah) {
+    if (state.tab !== 'quran' || Number(state.quranSurah) !== Number(surah)) return;
+    var card = document.getElementById('quran-ayah-' + ayah);
+    if (!card) return;
+    var text = quranNoteFor(surah, ayah);
+    var btn = card.querySelector('[data-quran-note]');
+    if (btn) {
+      btn.classList.toggle('active', !!text);
+      btn.setAttribute('aria-pressed', text ? 'true' : 'false');
+      btn.setAttribute('aria-label', (text ? 'Изменить заметку к аяту ' : 'Заметка к аяту ') + surah + ':' + ayah);
+    }
+    var old = card.querySelector('.quran-note');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (!text) return;
+    var noteEl = document.createElement('div');
+    noteEl.className = 'quran-note';
+    noteEl.innerHTML =
+      '<p class="quran-note-text">' + escBr(text) + '</p>' +
+      '<div class="quran-note-actions">' +
+        '<button type="button" class="btn small" data-quran-note-edit="' + ayah + '">Изменить</button>' +
+        '<button type="button" class="btn small quran-note-delete" data-quran-note-delete="' + ayah + '">Удалить</button>' +
+      '</div>';
+    card.appendChild(noteEl);
+    bindQuranNoteFrameButtons(noteEl, surah);
+  }
+
+  function openQuranNoteSheet(surah, ayah) {
+    closeQuranNoteSheet();
+    var existing = quranNoteFor(surah, ayah);
+    var backdrop = document.createElement('div');
+    backdrop.className = 'sheet-backdrop';
+    backdrop.id = 'quranNoteSheet';
+    backdrop.innerHTML =
+      '<div class="sheet" role="dialog" aria-modal="true" aria-label="Заметка к аяту">' +
+        '<div class="sheet-head"><h2>Заметка к аяту ' + esc(surah + ':' + ayah) + '</h2>' +
+          '<button type="button" class="icon-btn" id="closeQuranNoteSheet" aria-label="Закрыть">✕</button>' +
+        '</div>' +
+        '<div class="sheet-body">' +
+          '<textarea class="search-input quran-note-input" id="quranNoteText" maxlength="500" rows="5" placeholder="Ваша заметка к аяту">' + esc(existing) + '</textarea>' +
+          '<p class="hint" style="padding:0">До 500 символов. Заметка сохраняется на этом устройстве.</p>' +
+          '<button type="button" class="btn gold" id="quranNoteSaveBtn" style="width:100%">Сохранить</button>' +
+          '<button type="button" class="btn" id="quranNoteCancelBtn" style="width:100%">Отмена</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener('click', function (event) {
+      if (event.target === backdrop) closeQuranNoteSheet();
+    });
+    var closeBtn = document.getElementById('closeQuranNoteSheet');
+    if (closeBtn) closeBtn.addEventListener('click', closeQuranNoteSheet);
+    var cancelBtn = document.getElementById('quranNoteCancelBtn');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeQuranNoteSheet);
+    var textarea = document.getElementById('quranNoteText');
+    if (textarea) {
+      textarea.addEventListener('input', function () {
+        if (textarea.value.length > 500) textarea.value = textarea.value.slice(0, 500);
+      });
+      textarea.focus();
+    }
+    var saveBtn = document.getElementById('quranNoteSaveBtn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveQuranNote(surah, ayah, textarea ? textarea.value : '');
+        closeQuranNoteSheet();
+        updateQuranNoteDom(surah, ayah);
+      });
+    }
+  }
+
   function quranAudioUrl(surah, ayah, reciterId) {
     return 'https://everyayah.com/data/' + (reciterId || currentQuranReciter()) + '/' + pad3(surah) + pad3(ayah) + '.mp3';
   }
@@ -5729,6 +5854,7 @@
       var translit = chapter.translit[a] || '';
       var translation = chapter.translation[a] || '';
       var footnote = chapter.footnotes[a] || '';
+      var ayahNote = quranNoteFor(n, a);
       ayahsHtml +=
         '<article class="card quran-ayah" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
           '<div class="quran-ayah-top">' +
@@ -5738,12 +5864,14 @@
               '<button type="button" class="quran-ayah-btn" data-quran-repeat="' + n + ':' + a + '" aria-label="Повторять аят ' + n + ':' + a + '" aria-pressed="false" title="Повторять">' + ICONS.repeat + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом ' + n + ':' + a + '">' + ICONS.share + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-copy="' + a + '" aria-label="Копировать аят ' + n + ':' + a + '">' + ICONS.copy + '</button>' +
+              '<button type="button" class="quran-ayah-btn' + (ayahNote ? ' active' : '') + '" data-quran-note="' + a + '" aria-label="' + (ayahNote ? 'Изменить заметку к аяту ' : 'Заметка к аяту ') + n + ':' + a + '" aria-pressed="' + (ayahNote ? 'true' : 'false') + '" title="Заметка">' + ICONS.pencil + '</button>' +
             '</div>' +
           '</div>' +
           '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
           (translit ? '<p class="quran-ayah-translit">' + esc(translit) + '</p>' : '') +
           (translation ? '<p class="quran-ayah-translation">' + esc(translation) + '</p>' : '') +
           (footnote ? '<details class="quran-footnote"><summary>Примечание к переводу</summary><p>' + esc(footnote) + '</p></details>' : '') +
+          (ayahNote ? '<div class="quran-note"><p class="quran-note-text">' + escBr(ayahNote) + '</p><div class="quran-note-actions"><button type="button" class="btn small" data-quran-note-edit="' + a + '">Изменить</button><button type="button" class="btn small quran-note-delete" data-quran-note-delete="' + a + '">Удалить</button></div></div>' : '') +
         '</article>';
     }
     var bismillahHtml = (n !== 1 && n !== 9)
@@ -5901,6 +6029,15 @@
         copyText(quranAyahCopyText(chapter, n, meta, ayahNumber));
       });
     }
+    var noteButtons = root.querySelectorAll('[data-quran-note]');
+    for (var nb = 0; nb < noteButtons.length; nb++) {
+      noteButtons[nb].addEventListener('click', function (event) {
+        var ayahNumber = Number(event.currentTarget.getAttribute('data-quran-note'));
+        if (!(ayahNumber >= 1)) return;
+        openQuranNoteSheet(n, ayahNumber);
+      });
+    }
+    bindQuranNoteFrameButtons(root, n);
     var nextBtn = document.getElementById('quranNextSurahBtn');
     if (nextBtn) {
       nextBtn.addEventListener('click', function () {

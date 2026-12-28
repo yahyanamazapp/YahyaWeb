@@ -2223,6 +2223,44 @@ a.icon-btn {
   color: #1d1608;
 }
 
+.quran-note {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(233, 195, 117, 0.35);
+  background: rgba(233, 195, 117, 0.07);
+}
+
+.quran-note-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: left;
+}
+
+.quran-note-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.quran-note-delete {
+  color: var(--danger);
+  border-color: rgba(224, 122, 106, 0.4);
+}
+
+.quran-note-input {
+  flex: none;
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
 .quran-search {
   border-radius: 999px;
 }
