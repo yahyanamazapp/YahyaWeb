@@ -1,4 +1,4 @@
-var CACHE_NAME = 'yahya-web-v104';
+var CACHE_NAME = 'yahya-web-v105';
 var PRECACHE = [
   './',
   './index.html',
@@ -50,7 +50,7 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(
-        keys.filter(function (key) { return key !== CACHE_NAME; })
+        keys.filter(function (key) { return key !== CACHE_NAME && key.indexOf('yahya-quran-audio') !== 0; })
           .map(function (key) { return caches.delete(key); })
       );
     }).then(function () {

@@ -2281,6 +2281,36 @@ a.icon-btn {
   justify-content: center;
 }
 
+.quran-download-row {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.quran-download-row .quran-download-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.quran-download-row .quran-download-remove {
+  flex: 0 0 auto;
+  justify-content: center;
+}
+
+.quran-download-btn.cached {
+  border-color: rgba(233, 195, 117, 0.6);
+  color: var(--gold);
+}
+
+.quran-download-btn:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.quran-download-remove[hidden] {
+  display: none;
+}
+
 .quran-video-range {
   display: flex;
   gap: 10px;
