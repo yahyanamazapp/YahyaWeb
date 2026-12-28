@@ -314,6 +314,7 @@
     expandedDuas: {},
     names: [],
     namesQuery: '',
+    namesFavOnly: false,
     learnedNames: storeGet('learnedNames', []),
     nameCardN: null,
     nameCardFlipped: false,
@@ -643,6 +644,27 @@
     if (index === -1) favs.push(id);
     else favs.splice(index, 1);
     storeSet('duaFavs', favs);
+    return favs;
+  }
+
+  function getNameFavs() {
+    var favs = storeGet('nameFavs', []);
+    if (!Array.isArray(favs)) return [];
+    var out = [];
+    for (var i = 0; i < favs.length; i++) {
+      var n = Number(favs[i]);
+      if (n >= 1 && n <= 99 && out.indexOf(n) === -1) out.push(n);
+    }
+    return out;
+  }
+
+  function toggleNameFav(n) {
+    n = Number(n);
+    var favs = getNameFavs();
+    var index = favs.indexOf(n);
+    if (index === -1) favs.push(n);
+    else favs.splice(index, 1);
+    storeSet('nameFavs', favs);
     return favs;
   }
 
@@ -3264,6 +3286,7 @@
       '<button type="button" class="btn gold name-learn-btn" id="namesLearnBtn">Учить карточками</button>' +
       '<div class="search-bar">' +
         '<input id="namesSearch" class="search-input" type="search" placeholder="Поиск по именам" value="' + esc(state.namesQuery) + '" autocomplete="off">' +
+        '<button type="button" id="namesFavFilter" class="icon-btn' + (state.namesFavOnly ? ' active' : '') + '" aria-label="Только избранные">' + ICONS.heartFill + '</button>' +
       '</div>' +
       '<div id="namesList" class="list"></div>';
 
@@ -3290,6 +3313,14 @@
         renderNamesList();
       });
     }
+    var favFilter = document.getElementById('namesFavFilter');
+    if (favFilter) {
+      favFilter.addEventListener('click', function () {
+        state.namesFavOnly = !state.namesFavOnly;
+        favFilter.classList.toggle('active', state.namesFavOnly);
+        renderNamesList();
+      });
+    }
     renderNamesList();
   }
 
@@ -3298,12 +3329,15 @@
     if (!list) return;
     var query = norm(state.namesQuery);
     var learned = learnedNameList();
+    var favs = getNameFavs();
     var html = '';
     for (var i = 0; i < state.names.length; i++) {
       var item = state.names[i];
       if (!item || !item.n) continue;
       var haystack = norm([item.name, item.meaning, item.arabic, String(item.n)].join(' '));
       if (query && haystack.indexOf(query) === -1) continue;
+      var fav = favs.indexOf(Number(item.n)) !== -1;
+      if (state.namesFavOnly && !fav) continue;
       var learnedItem = learned.indexOf(Number(item.n)) !== -1;
       html +=
         '<div class="card name-card' + (learnedItem ? ' learned' : '') + '">' +
@@ -3316,12 +3350,32 @@
           '<p class="card-text muted">' + esc(item.meaning || '') + '</p>' +
           '<div class="card-actions">' +
             (item.audio ? listenButton('name:' + item.n) : '') +
+            '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-name-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
         '</div>';
     }
-    if (!html) html = '<div class="empty">Ничего не найдено.</div>';
+    if (!html) {
+      html = '<div class="empty">' + (state.namesFavOnly && !favs.length ? 'В избранном пока пусто. Отметьте имя сердечком.' : 'Ничего не найдено.') + '</div>';
+    }
     list.innerHTML = html;
     bindListenButtons(list);
+    var favButtons = list.querySelectorAll('[data-name-fav]');
+    for (var f = 0; f < favButtons.length; f++) {
+      favButtons[f].addEventListener('click', function (event) {
+        var button = event.currentTarget;
+        var index = Number(button.getAttribute('data-name-fav'));
+        var item = state.names[index];
+        if (!item) return;
+        var updated = toggleNameFav(item.n);
+        var active = updated.indexOf(Number(item.n)) !== -1;
+        if (state.namesFavOnly && !active) {
+          renderNamesList();
+          return;
+        }
+        button.classList.toggle('active', active);
+        button.innerHTML = active ? ICONS.heartFill : ICONS.heart;
+      });
+    }
   }
 
   function renderNameCards(root) {
