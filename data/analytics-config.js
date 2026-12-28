@@ -9,5 +9,5 @@
 //    community_follow — подписка на пользователя
 //    community_like — лайк записи
 window.YAHYA_ANALYTICS_CONFIG = {
-  yandexMetrikaId: ''
+  yandexMetrikaId: '116153316'
 };
