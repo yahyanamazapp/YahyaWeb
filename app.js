@@ -214,6 +214,7 @@
     heartFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9.5A4.2 4.2 0 0 1 12 7.8 4.2 4.2 0 0 1 19 10.5C19 15.7 12 20 12 20Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor"/></svg>',
     stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>',
+    repeat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-8-8c2.24 0 4.38.89 5.99 2.44L20 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     story: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v6m0 0-2.2-2.2M12 14.5l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10.4 5-3.2v9.6l-5-3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
@@ -3907,7 +3908,7 @@
 
   var quranIndexPromise = null;
   var quranTextPromise = null;
-  var quranAudioState = { active: false, surah: 0, ayah: 0, el: null };
+  var quranAudioState = { active: false, surah: 0, ayah: 0, el: null, repeat: false };
   var quranScrollHandler = null;
   var quranScrollTimer = 0;
 
@@ -4127,6 +4128,16 @@
         card.classList.toggle('playing', active);
       }
     }
+    var repeatButtons = document.querySelectorAll('[data-quran-repeat]');
+    for (var j = 0; j < repeatButtons.length; j++) {
+      var rbtn = repeatButtons[j];
+      var rkey = rbtn.getAttribute('data-quran-repeat');
+      var repeating = quranAudioState.active && quranAudioState.repeat && rkey === quranAudioState.surah + ':' + quranAudioState.ayah;
+      rbtn.classList.toggle('active', repeating);
+      rbtn.setAttribute('aria-pressed', repeating ? 'true' : 'false');
+      var rparts = String(rkey || '').split(':');
+      rbtn.setAttribute('aria-label', (repeating ? 'Остановить повтор аята ' : 'Повторять аят ') + rparts[0] + ':' + rparts[1]);
+    }
     var mainBtn = document.getElementById('quranListenSurahBtn');
     if (mainBtn) {
       var mainActive = quranAudioState.active && quranAudioState.surah === Number(state.quranSurah);
@@ -4161,12 +4172,13 @@
     quranAudioState.active = false;
     quranAudioState.surah = 0;
     quranAudioState.ayah = 0;
+    quranAudioState.repeat = false;
     var cards = document.querySelectorAll('#quranAyahList .quran-ayah.playing');
     for (var i = 0; i < cards.length; i++) cards[i].classList.remove('playing');
     updateQuranAudioButtons();
   }
 
-  function playQuranAyah(surah, ayah, autoNext) {
+  function playQuranAyah(surah, ayah, autoNext, keepScroll) {
     var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[surah] : null;
     if (!chapter || ayah < 1 || ayah > chapter.count) {
       stopQuranAudio();
@@ -4176,12 +4188,17 @@
     quranAudioState.surah = surah;
     quranAudioState.ayah = ayah;
     saveQuranLastRead(surah, ayah);
-    highlightQuranAyah(surah, ayah, true);
+    highlightQuranAyah(surah, ayah, !keepScroll);
     updateQuranAudioButtons();
     var audio = new Audio(quranAudioUrl(surah, ayah));
+    audio.loop = !!quranAudioState.repeat;
     quranAudioState.el = audio;
     audio.onended = function () {
       if (quranAudioState.el !== audio) return;
+      if (quranAudioState.repeat && quranAudioState.surah === surah && quranAudioState.ayah === ayah) {
+        playQuranAyah(surah, ayah, false, true);
+        return;
+      }
       if (autoNext && ayah < chapter.count) playQuranAyah(surah, ayah + 1, true);
       else stopQuranAudio();
     };
@@ -4202,6 +4219,24 @@
     stopAudio();
     stopNameQueue();
     stopQuranAudio();
+    playQuranAyah(surah, ayah, false);
+  }
+
+  function toggleQuranAyahRepeat(surah, ayah) {
+    if (quranAudioState.active && quranAudioState.repeat && quranAudioState.surah === surah && quranAudioState.ayah === ayah) {
+      stopQuranAudio();
+      return;
+    }
+    if (quranAudioState.active && quranAudioState.surah === surah && quranAudioState.ayah === ayah) {
+      quranAudioState.repeat = true;
+      if (quranAudioState.el) quranAudioState.el.loop = true;
+      updateQuranAudioButtons();
+      return;
+    }
+    stopAudio();
+    stopNameQueue();
+    stopQuranAudio();
+    quranAudioState.repeat = true;
     playQuranAyah(surah, ayah, false);
   }
 
@@ -5050,6 +5085,7 @@
             '<span class="quran-ayah-medallion" aria-hidden="true"><span>' + a + '</span></span>' +
             '<div class="quran-ayah-actions">' +
               '<button type="button" class="quran-ayah-btn" data-quran-listen="' + n + ':' + a + '" aria-label="Слушать аят ' + n + ':' + a + '">' + ICONS.play + '</button>' +
+              '<button type="button" class="quran-ayah-btn" data-quran-repeat="' + n + ':' + a + '" aria-label="Повторять аят ' + n + ':' + a + '" aria-pressed="false" title="Повторять">' + ICONS.repeat + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом ' + n + ':' + a + '">' + ICONS.share + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-copy="' + a + '" aria-label="Копировать аят ' + n + ':' + a + '">' + ICONS.copy + '</button>' +
             '</div>' +
@@ -5161,6 +5197,16 @@
         var ay = Number(parts[1]);
         if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
         toggleQuranAyahAudio(s, ay);
+      });
+    }
+    var repeatButtons = root.querySelectorAll('[data-quran-repeat]');
+    for (var rb = 0; rb < repeatButtons.length; rb++) {
+      repeatButtons[rb].addEventListener('click', function (event) {
+        var parts = String(event.currentTarget.getAttribute('data-quran-repeat')).split(':');
+        var s = Number(parts[0]);
+        var ay = Number(parts[1]);
+        if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
+        toggleQuranAyahRepeat(s, ay);
       });
     }
     var shareButtons = root.querySelectorAll('[data-quran-share]');
