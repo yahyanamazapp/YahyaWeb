@@ -306,6 +306,9 @@
     hadiths: [],
     extras: {},
     duas: [],
+    myDuas: loadMyDuas(),
+    myDuaFormOpen: false,
+    myDuaEditingId: null,
     sponsors: FALLBACK_SPONSORS.slice(),
     hadithQuery: '',
     hadithFavOnly: false,
@@ -1995,6 +1998,7 @@
     else if (state.tab === 'qibla') renderQibla(view);
     else if (state.tab === 'hadiths') renderHadiths(view);
     else if (state.tab === 'duas') renderDuas(view);
+    else if (state.tab === 'myduas') renderMyDuas(view);
     else renderTasbih(view);
   }
 
@@ -2791,11 +2795,21 @@
 
   function renderDuas(root) {
     root.innerHTML =
+      '<button type="button" class="btn gold myduas-open-btn" id="myDuasBtn">Мои дуа</button>' +
       '<div class="search-bar">' +
         '<input id="duaSearch" class="search-input" type="search" placeholder="Поиск по дуа" value="' + esc(state.duaQuery) + '" autocomplete="off">' +
         '<button type="button" id="duaFavFilter" class="icon-btn' + (state.duaFavOnly ? ' active' : '') + '" aria-label="Только избранные">' + ICONS.heartFill + '</button>' +
       '</div>' +
       '<div id="duaList" class="list"></div>';
+    var myDuasBtn = document.getElementById('myDuasBtn');
+    if (myDuasBtn) {
+      myDuasBtn.addEventListener('click', function () {
+        state.myDuaFormOpen = false;
+        state.myDuaEditingId = null;
+        state.tab = 'myduas';
+        render();
+      });
+    }
     var input = document.getElementById('duaSearch');
     input.addEventListener('input', function (event) {
       state.duaQuery = event.target.value;
@@ -2888,6 +2902,185 @@
         button.innerHTML = active ? ICONS.heartFill : ICONS.heart;
       });
     }
+  }
+
+  // MARK: - My duas screen
+
+  function normalizeMyDuas(value) {
+    if (!Array.isArray(value)) return [];
+    var out = [];
+    for (var i = 0; i < value.length; i++) {
+      var item = value[i];
+      if (!item || typeof item.text !== 'string' || !item.text.trim()) continue;
+      out.push({
+        id: String(item.id || ('mydua_' + i)),
+        text: item.text,
+        transcription: typeof item.transcription === 'string' ? item.transcription : '',
+        translation: typeof item.translation === 'string' ? item.translation : ''
+      });
+    }
+    return out;
+  }
+
+  function loadMyDuas() {
+    return normalizeMyDuas(storeGet('myDuas', []));
+  }
+
+  function findMyDua(id) {
+    for (var i = 0; i < state.myDuas.length; i++) {
+      if (state.myDuas[i] && state.myDuas[i].id === id) return state.myDuas[i];
+    }
+    return null;
+  }
+
+  function myDuaCardHtml(item) {
+    return '<div class="card mydua-card">' +
+      '<p class="card-text">' + escBr(item.text) + '</p>' +
+      (item.transcription ? '<p class="transcription" style="margin:10px 0 0">' + escBr(item.transcription) + '</p>' : '') +
+      (item.translation ? '<p class="card-text muted" style="margin-top:8px">' + escBr(item.translation) + '</p>' : '') +
+      '<div class="card-actions">' +
+        '<button type="button" class="btn small" data-mydua-edit="' + esc(item.id) + '">Изменить</button>' +
+        '<button type="button" class="btn small mydua-delete-btn" data-mydua-delete="' + esc(item.id) + '">Удалить</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderMyDuas(root) {
+    var editing = state.myDuaFormOpen && state.myDuaEditingId ? findMyDua(state.myDuaEditingId) : null;
+    var html =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="myDuasBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Мои дуа</h1>' +
+      '</div>';
+    if (state.myDuaFormOpen) {
+      html +=
+        '<div class="card mydua-form">' +
+          '<p class="eyebrow">' + (editing ? 'Изменить дуа' : 'Новое дуа') + '</p>' +
+          '<label class="mydua-label" for="myDuaText">Дуа</label>' +
+          '<textarea id="myDuaText" class="search-input mydua-input" rows="3" placeholder="Текст дуа">' + esc(editing ? editing.text : '') + '</textarea>' +
+          '<label class="mydua-label" for="myDuaTranscription">Как читать</label>' +
+          '<textarea id="myDuaTranscription" class="search-input mydua-input" rows="2" placeholder="Необязательно">' + esc(editing ? editing.transcription : '') + '</textarea>' +
+          '<label class="mydua-label" for="myDuaTranslation">Перевод</label>' +
+          '<textarea id="myDuaTranslation" class="search-input mydua-input" rows="2" placeholder="Необязательно">' + esc(editing ? editing.translation : '') + '</textarea>' +
+          '<div class="card-actions">' +
+            '<button type="button" class="btn gold" id="myDuaSaveBtn">Сохранить</button>' +
+            '<button type="button" class="btn" id="myDuaCancelBtn">Отмена</button>' +
+          '</div>' +
+        '</div>';
+    } else {
+      var listHtml = '';
+      for (var i = 0; i < state.myDuas.length; i++) {
+        listHtml += myDuaCardHtml(state.myDuas[i]);
+      }
+      if (!listHtml) {
+        listHtml = '<div class="empty">Пока нет своих дуа. Нажмите «Добавить дуа», чтобы записать первое.</div>';
+      }
+      html +=
+        '<button type="button" class="btn gold myduas-add-btn" id="myDuasAddBtn">Добавить дуа</button>' +
+        '<div id="myDuasList" class="list">' + listHtml + '</div>';
+    }
+    root.innerHTML = html;
+
+    var back = document.getElementById('myDuasBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        if (state.myDuaFormOpen) {
+          state.myDuaFormOpen = false;
+          state.myDuaEditingId = null;
+        } else {
+          state.tab = 'duas';
+        }
+        render();
+      });
+    }
+    if (state.myDuaFormOpen) {
+      var saveBtn = document.getElementById('myDuaSaveBtn');
+      if (saveBtn) saveBtn.addEventListener('click', saveMyDuaForm);
+      var cancelBtn = document.getElementById('myDuaCancelBtn');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+          state.myDuaFormOpen = false;
+          state.myDuaEditingId = null;
+          render();
+        });
+      }
+      var textInput = document.getElementById('myDuaText');
+      if (textInput) textInput.focus();
+      return;
+    }
+    var addBtn = document.getElementById('myDuasAddBtn');
+    if (addBtn) {
+      addBtn.addEventListener('click', function () {
+        state.myDuaFormOpen = true;
+        state.myDuaEditingId = null;
+        render();
+      });
+    }
+    var list = document.getElementById('myDuasList');
+    if (!list) return;
+    var editButtons = list.querySelectorAll('[data-mydua-edit]');
+    for (var e = 0; e < editButtons.length; e++) {
+      editButtons[e].addEventListener('click', function (event) {
+        state.myDuaFormOpen = true;
+        state.myDuaEditingId = event.currentTarget.getAttribute('data-mydua-edit');
+        render();
+      });
+    }
+    var deleteButtons = list.querySelectorAll('[data-mydua-delete]');
+    for (var d = 0; d < deleteButtons.length; d++) {
+      deleteButtons[d].addEventListener('click', function (event) {
+        var id = event.currentTarget.getAttribute('data-mydua-delete');
+        if (!window.confirm('Удалить это дуа?')) return;
+        var next = [];
+        for (var j = 0; j < state.myDuas.length; j++) {
+          if (state.myDuas[j].id !== id) next.push(state.myDuas[j]);
+        }
+        state.myDuas = next;
+        storeSet('myDuas', next);
+        render();
+      });
+    }
+  }
+
+  function saveMyDuaForm() {
+    var textEl = document.getElementById('myDuaText');
+    var transcriptionEl = document.getElementById('myDuaTranscription');
+    var translationEl = document.getElementById('myDuaTranslation');
+    var text = textEl ? String(textEl.value || '').trim() : '';
+    if (!text) {
+      toast('Введите текст дуа');
+      if (textEl) textEl.focus();
+      return;
+    }
+    var transcription = transcriptionEl ? String(transcriptionEl.value || '').trim() : '';
+    var translation = translationEl ? String(translationEl.value || '').trim() : '';
+    var list = state.myDuas.slice();
+    var saved = false;
+    if (state.myDuaEditingId) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === state.myDuaEditingId) {
+          list[i] = { id: list[i].id, text: text, transcription: transcription, translation: translation };
+          saved = true;
+          break;
+        }
+      }
+    }
+    if (!saved) {
+      list.push({
+        id: 'mydua_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        text: text,
+        transcription: transcription,
+        translation: translation
+      });
+    }
+    state.myDuas = list;
+    storeSet('myDuas', list);
+    state.myDuaFormOpen = false;
+    state.myDuaEditingId = null;
+    render();
+    toast('Сохранено');
   }
 
   function tasbihChainState(count) {
