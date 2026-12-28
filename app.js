@@ -208,6 +208,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor"/></svg>',
     stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>',
     story: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v6m0 0-2.2-2.2M12 14.5l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 9.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 11.5a8.2 8.2 0 0 1-12.1 7.2L4.2 19.9l1.3-3.9A8.2 8.2 0 1 1 20.2 11.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.1 8.7c.2-.4.5-.5.8-.5h.4c.2 0 .4.1.5.4l.6 1.3c.1.3 0 .5-.2.7l-.4.4c.4.9 1.1 1.6 2 2l.4-.4c.2-.2.4-.3.7-.2l1.3.6c.3.1.4.3.4.5v.4c0 .3-.1.6-.5.7-.5.2-1.1.3-1.6.1-2.4-.6-4.3-2.5-4.9-4.9-.2-.5-.1-1.1.1-1.6Z" fill="currentColor"/></svg>',
@@ -627,6 +628,26 @@
     return 'Сахих аль-Бухари';
   }
 
+  function hadithCopyText(index, text) {
+    var extra = state.extras[index];
+    var parts = [];
+    if (extra && extra.arabic) parts.push(extra.arabic);
+    if (extra && extra.transcription) parts.push(extra.transcription);
+    if (text) parts.push(text);
+    parts.push(hadithSource(text || ''));
+    return parts.join('\n\n');
+  }
+
+  function duaCopyText(dua) {
+    if (!dua) return '';
+    var parts = [];
+    if (dua.arabic) parts.push(dua.arabic);
+    if (dua.transcription) parts.push(dua.transcription);
+    if (dua.translation) parts.push(dua.translation);
+    if (dua.source) parts.push(dua.source);
+    return parts.join('\n\n');
+  }
+
   function dayOfYearMoscow() {
     var d = new Date(Date.now() + 3 * 3600000);
     var start = Date.UTC(d.getUTCFullYear(), 0, 0);
@@ -718,15 +739,29 @@
   }
 
   function copyText(text) {
+    function fallback() {
+      try {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+        document.body.appendChild(area);
+        area.select();
+        area.setSelectionRange(0, text.length);
+        var ok = document.execCommand('copy');
+        document.body.removeChild(area);
+        toast(ok ? 'Скопировано' : 'Не удалось скопировать');
+      } catch (e) {
+        toast('Не удалось скопировать');
+      }
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
         toast('Скопировано');
-      }).catch(function () {
-        toast('Не удалось скопировать');
-      });
+      }).catch(fallback);
       return;
     }
-    toast('Не удалось скопировать');
+    fallback();
   }
 
   function copySilent(text) {
@@ -2230,6 +2265,7 @@
         '<div class="card-actions">' +
           (hadithHasAudio(hadithIndex) ? listenButton('hadith:' + hadithIndex) : '') +
           '<button type="button" class="btn small" id="homeShare">' + ICONS.story + '<span>Поделиться</span></button>' +
+          '<button type="button" class="btn small" id="homeCopy">' + ICONS.copy + '<span>Копировать</span></button>' +
           '<button type="button" class="icon-btn favorite-btn' + (isFav ? ' active' : '') + '" id="homeFav" aria-label="В избранное">' + (isFav ? ICONS.heartFill : ICONS.heart) + '</button>' +
         '</div>' +
       '</div>' : '') +
@@ -2263,6 +2299,12 @@
     if (shareBtn) {
       shareBtn.addEventListener('click', function () {
         shareStory('hadith', { text: hadith, index: hadithIndex });
+      });
+    }
+    var copyBtn = document.getElementById('homeCopy');
+    if (copyBtn && hadith) {
+      copyBtn.addEventListener('click', function () {
+        copyText(hadithCopyText(hadithIndex, hadith));
       });
     }
     var favBtn = document.getElementById('homeFav');
@@ -2825,6 +2867,7 @@
           '<div class="card-actions">' +
             (hadithHasAudio(i) ? listenButton('hadith:' + i) : '') +
             '<button type="button" class="btn small" data-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
+            '<button type="button" class="btn small" data-hadith-copy="' + i + '">' + ICONS.copy + '<span>Копировать</span></button>' +
             '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
         '</div>';
@@ -2841,6 +2884,15 @@
         var value = state.hadiths[index];
         if (!value) return;
         shareStory('hadith', { text: value, index: index });
+      });
+    }
+    var hadithCopyButtons = list.querySelectorAll('[data-hadith-copy]');
+    for (var hc = 0; hc < hadithCopyButtons.length; hc++) {
+      hadithCopyButtons[hc].addEventListener('click', function (event) {
+        var index = Number(event.currentTarget.getAttribute('data-hadith-copy'));
+        var value = state.hadiths[index];
+        if (!value) return;
+        copyText(hadithCopyText(index, value));
       });
     }
     var favButtons = list.querySelectorAll('[data-fav]');
@@ -2950,6 +3002,7 @@
           '<div class="card-actions">' +
             (duaHasAudio(dua) ? listenButton('dua:' + dua.id) : '') +
             '<button type="button" class="btn small" data-dua-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
+            '<button type="button" class="btn small" data-dua-copy="' + i + '">' + ICONS.copy + '<span>Копировать</span></button>' +
             '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-dua-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
         '</div>';
@@ -2967,6 +3020,15 @@
         var dua = state.duas[index];
         if (!dua) return;
         shareStory('dua', dua);
+      });
+    }
+    var duaCopyButtons = list.querySelectorAll('[data-dua-copy]');
+    for (var dc = 0; dc < duaCopyButtons.length; dc++) {
+      duaCopyButtons[dc].addEventListener('click', function (event) {
+        var index = Number(event.currentTarget.getAttribute('data-dua-copy'));
+        var dua = state.duas[index];
+        if (!dua) return;
+        copyText(duaCopyText(dua));
       });
     }
     var favButtons = list.querySelectorAll('[data-dua-fav]');
@@ -3551,6 +3613,7 @@
             '<div class="card-actions">' +
               (duaHasAudio(dua) ? listenButton('dua:' + dua.id) : '') +
               '<button type="button" class="btn small" data-fav-dua-share="' + esc(dua.id) + '">' + ICONS.story + '<span>Поделиться</span></button>' +
+              '<button type="button" class="btn small" data-fav-dua-copy="' + esc(dua.id) + '">' + ICONS.copy + '<span>Копировать</span></button>' +
               '<button type="button" class="icon-btn favorite-btn active" data-fav-dua-remove="' + esc(dua.id) + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
             '</div>' +
           '</div>';
@@ -3582,6 +3645,7 @@
             '<div class="card-actions">' +
               (hadithHasAudio(index) ? listenButton('hadith:' + index) : '') +
               '<button type="button" class="btn small" data-fav-share="' + index + '">' + ICONS.story + '<span>Поделиться</span></button>' +
+              '<button type="button" class="btn small" data-fav-hadith-copy="' + index + '">' + ICONS.copy + '<span>Копировать</span></button>' +
               '<button type="button" class="icon-btn favorite-btn active" data-fav-remove="' + index + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
             '</div>' +
           '</div>';
@@ -3605,6 +3669,15 @@
         shareStory('hadith', { text: value, index: index });
       });
     }
+    var hadithCopies = list.querySelectorAll('[data-fav-hadith-copy]');
+    for (var hcp = 0; hcp < hadithCopies.length; hcp++) {
+      hadithCopies[hcp].addEventListener('click', function (event) {
+        var index = Number(event.currentTarget.getAttribute('data-fav-hadith-copy'));
+        var value = state.hadiths[index];
+        if (!value) return;
+        copyText(hadithCopyText(index, value));
+      });
+    }
     var hadithRemoves = list.querySelectorAll('[data-fav-remove]');
     for (var r = 0; r < hadithRemoves.length; r++) {
       hadithRemoves[r].addEventListener('click', function (event) {
@@ -3621,6 +3694,14 @@
         var dua = findDua(event.currentTarget.getAttribute('data-fav-dua-share'));
         if (!dua) return;
         shareStory('dua', dua);
+      });
+    }
+    var duaCopies = list.querySelectorAll('[data-fav-dua-copy]');
+    for (var dcp = 0; dcp < duaCopies.length; dcp++) {
+      duaCopies[dcp].addEventListener('click', function (event) {
+        var dua = findDua(event.currentTarget.getAttribute('data-fav-dua-copy'));
+        if (!dua) return;
+        copyText(duaCopyText(dua));
       });
     }
     var duaRemoves = list.querySelectorAll('[data-fav-dua-remove]');
