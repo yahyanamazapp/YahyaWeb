@@ -655,6 +655,18 @@
     return parts.join('\n\n');
   }
 
+  function quranAyahCopyText(chapter, surahNumber, meta, ayah) {
+    var arabic = chapter && chapter.arabic ? chapter.arabic[ayah] : '';
+    var translit = chapter && chapter.translit ? chapter.translit[ayah] : '';
+    var translation = chapter && chapter.translation ? chapter.translation[ayah] : '';
+    var parts = [];
+    if (arabic) parts.push(arabic);
+    if (translit) parts.push(translit);
+    if (translation) parts.push(translation);
+    parts.push('Сура ' + (meta && meta.name ? meta.name : surahNumber) + ' · аят ' + ayah);
+    return parts.join('\n\n');
+  }
+
   function dayOfYearMoscow() {
     var d = new Date(Date.now() + 3 * 3600000);
     var start = Date.UTC(d.getUTCFullYear(), 0, 0);
@@ -4422,6 +4434,7 @@
             '<div class="quran-ayah-actions">' +
               '<button type="button" class="quran-ayah-btn" data-quran-listen="' + n + ':' + a + '" aria-label="Слушать аят ' + n + ':' + a + '">' + ICONS.play + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом ' + n + ':' + a + '">' + ICONS.share + '</button>' +
+              '<button type="button" class="quran-ayah-btn" data-quran-copy="' + a + '" aria-label="Копировать аят ' + n + ':' + a + '">' + ICONS.copy + '</button>' +
             '</div>' +
           '</div>' +
           '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
@@ -4537,6 +4550,14 @@
           translation: chapter.translation[ayahNumber] || '',
           source: 'Коран, ' + n + ':' + ayahNumber
         });
+      });
+    }
+    var copyButtons = root.querySelectorAll('[data-quran-copy]');
+    for (var cb = 0; cb < copyButtons.length; cb++) {
+      copyButtons[cb].addEventListener('click', function (event) {
+        var ayahNumber = Number(event.currentTarget.getAttribute('data-quran-copy'));
+        if (!chapter.arabic[ayahNumber]) return;
+        copyText(quranAyahCopyText(chapter, n, meta, ayahNumber));
       });
     }
     var nextBtn = document.getElementById('quranNextSurahBtn');
