@@ -3685,11 +3685,11 @@
       var btn = rowButtons[i];
       var key = btn.getAttribute('data-quran-listen');
       var active = quranAudioState.active && key === quranAudioState.surah + ':' + quranAudioState.ayah;
-      var label = btn.querySelector('span');
-      if (label) label.textContent = active ? 'Стоп' : 'Слушать';
       var icon = btn.querySelector('svg');
       if (icon) icon.outerHTML = active ? ICONS.stop : ICONS.play;
       btn.classList.toggle('active', active);
+      var keyParts = String(key || '').split(':');
+      btn.setAttribute('aria-label', (active ? 'Остановить аят ' : 'Слушать аят ') + keyParts[0] + ':' + keyParts[1]);
       var card = btn.parentNode;
       while (card && card !== document && !(card.classList && card.classList.contains('quran-ayah'))) {
         card = card.parentNode;
@@ -3834,7 +3834,7 @@
     var list = document.getElementById('quranAyahList');
     if (list) list.style.setProperty('--quran-arabic', next + 'px');
     var value = document.getElementById('quranFontValue');
-    if (value) value.textContent = next + 'px';
+    if (value) value.textContent = String(next);
   }
 
   function renderQuran(root) {
@@ -3850,14 +3850,16 @@
     var continueHtml = '';
     if (last && lastMeta) {
       continueHtml =
-        '<div class="card quran-continue-card">' +
-          '<div class="quran-continue-text">' +
-            '<p class="eyebrow" style="margin:0 0 2px">Продолжить чтение</p>' +
-            '<p class="quran-continue-title">' + esc(lastMeta.name) + '</p>' +
-            '<p class="hint" style="margin:0">Аят ' + esc(last.ayah) + ' из ' + esc(lastMeta.ayahs) + ' · ' + esc(last.surah + ':' + last.ayah) + '</p>' +
-          '</div>' +
-          '<button type="button" class="btn small gold" id="quranContinueBtn">Продолжить</button>' +
-        '</div>';
+        '<button type="button" class="quran-bookmark" id="quranContinueBtn">' +
+          '<span class="quran-bookmark-icon" aria-hidden="true">' +
+            '<svg viewBox="0 0 24 24"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.2L6 20V5.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>' +
+          '</span>' +
+          '<span class="quran-bookmark-text">' +
+            '<span class="quran-bookmark-label">Последнее чтение</span>' +
+            '<span class="quran-bookmark-title">' + esc(lastMeta.name) + ' · ' + esc(last.surah + ':' + last.ayah) + '</span>' +
+          '</span>' +
+          '<span class="quran-bookmark-go">Продолжить ›</span>' +
+        '</button>';
     }
     root.innerHTML =
       '<div class="view-head">' +
@@ -3867,12 +3869,9 @@
         '<h1>Коран</h1>' +
       '</div>' +
       continueHtml +
-      '<input id="quranSearch" class="search-input" type="search" placeholder="Поиск по названию или номеру суры" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
-      '<div id="quranSurahList" class="list"></div>' +
-      '<div class="card">' +
-        '<p class="eyebrow">Источники</p>' +
-        '<p class="card-text muted" style="font-size:12.5px">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>' +
-      '</div>';
+      '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
+      '<div id="quranSurahList" class="quran-surah-grid"></div>' +
+      '<p class="hint quran-source-note">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>';
 
     var back = document.getElementById('quranBackBtn');
     if (back) {
@@ -3910,8 +3909,8 @@
     if (!list) return;
     if (!state.quranSurahs.length) {
       if (state.quranIndexError) {
-        list.innerHTML = '<div class="empty">Не удалось загрузить список сур. Проверьте интернет.</div>' +
-          '<button type="button" class="btn small gold" id="quranRetryBtn" style="align-self:center">Повторить</button>';
+        list.innerHTML = '<div class="empty quran-grid-full">Не удалось загрузить список сур. Проверьте интернет.</div>' +
+          '<button type="button" class="btn small gold quran-grid-full" id="quranRetryBtn">Повторить</button>';
         var retry = document.getElementById('quranRetryBtn');
         if (retry) {
           retry.addEventListener('click', function () {
@@ -3926,7 +3925,7 @@
           });
         }
       } else {
-        list.innerHTML = '<div class="empty">Загрузка списка сур…</div>';
+        list.innerHTML = '<div class="empty quran-grid-full">Загрузка списка сур…</div>';
       }
       return;
     }
@@ -3938,16 +3937,14 @@
       var haystack = norm([surah.n, surah.name, surah.meaning].join(' '));
       if (query && haystack.indexOf(query) === -1) continue;
       html +=
-        '<button type="button" class="quran-surah-row" data-quran-surah="' + esc(surah.n) + '">' +
-          '<span class="quran-surah-num">' + esc(surah.n) + '</span>' +
-          '<span class="quran-surah-main">' +
-            '<span class="quran-surah-name">' + esc(surah.name) + '</span>' +
-            '<span class="quran-surah-sub">' + esc(surah.meaning) + ' · ' + esc(ayahCountLabel(surah.ayahs)) + '</span>' +
-          '</span>' +
-          '<span class="quran-surah-arabic arabic">' + esc(surah.arabic) + '</span>' +
+        '<button type="button" class="quran-surah-tile" data-quran-surah="' + esc(surah.n) + '">' +
+          '<span class="quran-surah-medallion" aria-hidden="true"><span>' + esc(surah.n) + '</span></span>' +
+          '<span class="quran-surah-tile-arabic" lang="ar" dir="rtl">' + esc(surah.arabic) + '</span>' +
+          '<span class="quran-surah-tile-name">' + esc(surah.name) + '</span>' +
+          '<span class="quran-surah-tile-sub">' + esc(surah.meaning) + ' · ' + esc(ayahCountLabel(surah.ayahs)) + '</span>' +
         '</button>';
     }
-    if (!html) html = '<div class="empty">Ничего не найдено.</div>';
+    if (!html) html = '<div class="empty quran-grid-full">Ничего не найдено.</div>';
     list.innerHTML = html;
     var buttons = list.querySelectorAll('[data-quran-surah]');
     for (var b = 0; b < buttons.length; b++) {
@@ -3976,7 +3973,7 @@
           '<button type="button" class="icon-btn plain" id="quranSurahBackBtn" aria-label="Назад">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
           '</button>' +
-          '<h1>' + esc(meta ? meta.name : 'Коран') + '</h1>' +
+          '<h1>Коран</h1>' +
         '</div>' +
         '<div class="empty" id="quranSurahLoading">Загрузка суры…</div>';
       var backLoading = document.getElementById('quranSurahBackBtn');
@@ -4017,11 +4014,11 @@
       var footnote = chapter.footnotes[a] || '';
       ayahsHtml +=
         '<article class="card quran-ayah" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
-          '<div class="quran-ayah-head">' +
-            '<span class="quran-ayah-ref">' + n + ':' + a + '</span>' +
+          '<div class="quran-ayah-top">' +
+            '<span class="quran-ayah-medallion" aria-hidden="true"><span>' + a + '</span></span>' +
             '<div class="quran-ayah-actions">' +
-              '<button type="button" class="btn small" data-quran-listen="' + n + ':' + a + '">' + ICONS.play + '<span>Слушать</span></button>' +
-              '<button type="button" class="icon-btn quran-share-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом">' + ICONS.share + '</button>' +
+              '<button type="button" class="quran-ayah-btn" data-quran-listen="' + n + ':' + a + '" aria-label="Слушать аят ' + n + ':' + a + '">' + ICONS.play + '</button>' +
+              '<button type="button" class="quran-ayah-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом ' + n + ':' + a + '">' + ICONS.share + '</button>' +
             '</div>' +
           '</div>' +
           '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
@@ -4031,49 +4028,45 @@
         '</article>';
     }
     var bismillahHtml = (n !== 1 && n !== 9)
-      ? '<p class="quran-bismillah arabic" lang="ar" dir="rtl">' + esc(QURAN_BASMALA) + '</p>'
+      ? '<div class="quran-bismillah-wrap"><p class="quran-bismillah" lang="ar" dir="rtl">' + esc(QURAN_BASMALA) + '</p></div>'
       : '';
     var nextMeta = findQuranSurahMeta(n + 1);
-    var nextLabel = nextMeta ? ('Следующая сура: ' + nextMeta.name) : 'К списку сур';
+    var nextLabel = nextMeta ? ('Следующая сура · ' + nextMeta.name) : 'К списку сур';
     root.innerHTML =
       '<div class="view-head">' +
         '<button type="button" class="icon-btn plain" id="quranSurahBackBtn" aria-label="Назад">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '</button>' +
-        '<h1>' + esc(meta.name) + '</h1>' +
+        '<h1>Коран</h1>' +
       '</div>' +
-      '<div class="card quran-hero">' +
-        '<div class="quran-hero-top">' +
-          '<div class="quran-hero-text">' +
-            '<p class="eyebrow" style="margin:0 0 2px">' + esc(ayahCountLabel(meta.ayahs || chapter.count)) + ' · сура ' + n + '</p>' +
-            '<p class="quran-hero-meaning">' + esc(meta.meaning || '') + '</p>' +
-          '</div>' +
-          '<span class="quran-hero-arabic arabic">' + esc(meta.arabic || '') + '</span>' +
+      '<section class="quran-cover">' +
+        '<div class="quran-ornament" aria-hidden="true"><span></span><em></em><span></span></div>' +
+        '<div class="quran-cover-medallion"><span>' + n + '</span></div>' +
+        '<p class="quran-cover-arabic" lang="ar" dir="rtl">' + esc(meta.arabic || '') + '</p>' +
+        '<h2 class="quran-cover-name">' + esc(meta.name) + '</h2>' +
+        '<p class="quran-cover-sub">' + esc(meta.meaning || '') + ' · ' + esc(ayahCountLabel(meta.ayahs || chapter.count)) + '</p>' +
+        '<div class="quran-ornament" aria-hidden="true"><span></span><em></em><span></span></div>' +
+      '</section>' +
+      '<div class="quran-toolbar">' +
+        '<button type="button" class="btn gold quran-toolbar-listen" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
+        '<div class="quran-stepper">' +
+          '<button type="button" class="quran-step-btn" id="quranFontDown" aria-label="Уменьшить арабский текст">A−</button>' +
+          '<span id="quranFontValue">' + fontSize + '</span>' +
+          '<button type="button" class="quran-step-btn" id="quranFontUp" aria-label="Увеличить арабский текст">A+</button>' +
         '</div>' +
-        '<div class="quran-controls">' +
-          '<button type="button" class="btn gold quran-listen-surah" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
-          '<div class="quran-control-row">' +
-            '<label class="quran-control-label" for="quranReciterSelect">Чтец</label>' +
-            '<select id="quranReciterSelect" class="quran-select">' + reciterOptions + '</select>' +
-          '</div>' +
-          '<div class="quran-control-row">' +
-            '<span class="quran-control-label">Размер арабского текста</span>' +
-            '<div class="quran-font-controls">' +
-              '<button type="button" class="icon-btn" id="quranFontDown" aria-label="Уменьшить арабский текст">−</button>' +
-              '<span id="quranFontValue">' + fontSize + 'px</span>' +
-              '<button type="button" class="icon-btn" id="quranFontUp" aria-label="Увеличить арабский текст">+</button>' +
-            '</div>' +
-          '</div>' +
+        '<div class="quran-reciter-row">' +
+          '<span class="quran-reciter-label">Чтец</span>' +
+          '<select id="quranReciterSelect" class="quran-select" aria-label="Чтец">' + reciterOptions + '</select>' +
         '</div>' +
       '</div>' +
       bismillahHtml +
       '<div id="quranAyahList" class="quran-ayahs" style="--quran-arabic:' + fontSize + 'px">' + ayahsHtml + '</div>' +
-      '<div class="card quran-end-card">' +
-        '<p class="eyebrow" style="margin:0">Конец суры</p>' +
-        '<p class="quran-end-name">' + esc(meta.name) + '</p>' +
+      '<footer class="quran-surah-end">' +
+        '<div class="quran-ornament" aria-hidden="true"><span></span><em></em><span></span></div>' +
+        '<p class="quran-end-label">Конец суры ' + n + '</p>' +
         '<button type="button" class="btn gold quran-next-btn" id="quranNextSurahBtn"><span>' + esc(nextLabel) + '</span><span aria-hidden="true">›</span></button>' +
-        '<p class="hint" style="margin:6px 0 0">Транскрипция машинная — сверяйтесь с чтецом. Перевод: Абу Адель (QuranEnc.com).</p>' +
-      '</div>';
+        '<p class="hint quran-source-note">Транскрипция машинная — сверяйтесь с чтецом. Перевод: Абу Адель (QuranEnc.com).</p>' +
+      '</footer>';
 
     var back = document.getElementById('quranSurahBackBtn');
     if (back) {
