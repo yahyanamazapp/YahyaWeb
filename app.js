@@ -1360,6 +1360,7 @@
   function videoShareCaption(item) {
     var parts = [];
     if (item && item.translation) parts.push(item.translation);
+    if (item && item.transcription) parts.push(item.transcription);
     parts.push('Яхья — мусульманский помощник: намаз, кибла, хадисы, дуа и тасбих');
     parts.push('@yahya.namaz.app');
     return parts.join('\n\n');
@@ -1934,6 +1935,7 @@
     }
     var parts = [];
     if (item.translation) parts.push(item.translation);
+    if (item.transcription) parts.push(item.transcription);
     if (item.source) parts.push(item.source);
     return parts.join('\n\n');
   }
