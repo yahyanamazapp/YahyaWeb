@@ -1,0 +1,38 @@
+name: Fetch reel audio
+
+on:
+  push:
+    paths:
+      - '.github/workflows/fetch-reel-audio.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m pip install --quiet yt-dlp
+      - name: Download audio
+        run: |
+          mkdir -p assets/audio
+          yt-dlp --no-warnings --no-playlist -f "bestaudio/best" -x --audio-format mp3 --audio-quality 2 -o "/tmp/reel.%(ext)s" "https://www.instagram.com/reel/DgpiIB0qPM0/"
+          ls -lh /tmp
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 /tmp/reel.mp3
+          cp /tmp/reel.mp3 assets/audio/dua_knowledge_reel.mp3
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/audio/dua_knowledge_reel.mp3
+          git rm -f .github/workflows/fetch-reel-audio.yml
+          git commit -m "Add audio from knowledge dua reel"
+          git push
