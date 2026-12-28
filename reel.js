@@ -9,24 +9,64 @@
   var GOLD = '#e9c375';
   var CREAM = '#f4f1ea';
 
-  var TRANS = [
-    'Аллохумма ъаллимнаа маа янфаъунаа,',
-    'ванфаъна бимаа ъалламтанаа,',
-    'уа зиднаа ъилман, уа ъамалан, уа тукон,',
-    'уа ихласан, йа Роббал ъаламиин.'
-  ];
-  var TRANSLATION = [
-    'О Аллах, научи нас тому, что принесёт нам пользу,',
-    'дай нам пользу от того, чему Ты нас научил,',
-    'и приумножь нам знание, дела, богобоязненность',
-    'и искренность, о Господь миров.'
+  var CAPTIONS = [
+    {
+      start: 0.50, end: 3.82,
+      trans: "А'узу билляхи минаш-шайтанир-раджим. Бисмилляхир-рахманир-рахим.",
+      ru: "Прибегаю к защите Аллаха от проклятого шайтана. Во имя Аллаха, Милостивого, Милосердного."
+    },
+    {
+      start: 4.40, end: 6.28,
+      trans: "Альхамду лилляхи раббиль-'алямин.",
+      ru: "Хвала Аллаху, Господу миров."
+    },
+    {
+      start: 6.28, end: 11.82,
+      trans: "Ас-саляту вас-саляму 'аля набиййина ва имамина ва кудватини ва куррати 'уюнина Мухаммад",
+      ru: "Благословение и мир нашему Пророку, нашему имаму, нашему примеру и отраде наших глаз — Мухаммаду."
+    },
+    {
+      start: 12.34, end: 14.98,
+      trans: "Ва 'аля алихи ва асхабихи аджма'ин.",
+      ru: "А также его семье и всем его сподвижникам."
+    },
+    {
+      start: 15.50, end: 20.70,
+      trans: "Аллахумма ля сахля илля ма джа'альтаху сахля, ва анта тадж'алюль-хазна иза ши'та сахля.",
+      ru: "О Аллах, нет ничего лёгкого, кроме того, что Ты сделал лёгким, и Ты делаешь печаль лёгкой, если пожелаешь."
+    },
+    {
+      start: 21.26, end: 24.20,
+      trans: "Рабби яссир ва ля ту'ассир, рабби таммим биль-хайр.",
+      ru: "Господь мой, облегчи и не затрудняй; Господь мой, заверши дело благом."
+    },
+    {
+      start: 24.20, end: 31.50,
+      trans: "Рабби-шрах ли садри ва яссир ли амри, вахлюль 'укдатан мин лисани йафкаху кавли.",
+      ru: "Господь мой, раскрой для меня мою грудь, облегчи моё дело и развяжи узел на моём языке, чтобы они понимали мою речь."
+    },
+    {
+      start: 31.50, end: 35.20,
+      trans: "Аллахумма 'аллимна ма янфа'уна, ванфа'на бима 'алламтана.",
+      ru: "О Аллах, научи нас тому, что принесёт нам пользу, дай нам пользу от того, чему Ты нас научил."
+    },
+    {
+      start: 35.20, end: 39.94,
+      trans: "Ва зидна 'илман, ва 'амалан, ва тукан, ва ихласан, я Раббаль-'аламин.",
+      ru: "И приумножь нам знание, дела, богобоязненность и искренность, о Господь миров."
+    },
+    {
+      start: 39.94, end: 43.90,
+      trans: "Амма ба'д. Ас-саляму 'алейкум ва рахматуллахи ва баракатуху.",
+      ru: "А затем: мир вам, милость Аллаха и Его благословение."
+    }
   ];
 
   var LABELS = [
-    { text: 'знание', x: 300, y: 1235, node: { x: 440, y: 1235 }, branchDelay: 1.5, nodeDelay: 2.55 },
-    { text: 'дела', x: 920, y: 1235, node: { x: 780, y: 1235 }, branchDelay: 1.65, nodeDelay: 2.72 },
-    { text: 'богобоязненность', x: 285, y: 1020, node: { x: 500, y: 1020 }, branchDelay: 1.8, nodeDelay: 2.89 },
-    { text: 'искренность', x: 860, y: 1020, node: { x: 720, y: 1020 }, branchDelay: 1.95, nodeDelay: 3.06 }
+    { text: 'знание', x: 300, y: 1235, node: { x: 440, y: 1235 }, nodeDelay: 32.12 },
+    { text: 'дела', x: 920, y: 1235, node: { x: 780, y: 1235 }, nodeDelay: 36.80 },
+    { text: 'богобоязненность', x: 285, y: 1020, node: { x: 500, y: 1020 }, nodeDelay: 37.48 },
+    { text: 'искренность', x: 860, y: 1020, node: { x: 720, y: 1020 }, nodeDelay: 38.10 }
   ];
 
   var BRANCHES = [
@@ -300,24 +340,90 @@
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  function wrapText(ctx, text, maxWidth) {
+    var words = String(text || '').split(/\s+/).filter(Boolean);
+    var lines = [];
+    var line = '';
+    for (var i = 0; i < words.length; i++) {
+      var test = line ? line + ' ' + words[i] : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = words[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function drawCaptions(ctx, t) {
+    var idx = -1;
+    for (var i = 0; i < CAPTIONS.length; i++) {
+      if (t >= CAPTIONS[i].start && t < CAPTIONS[i].end) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return;
+    var cap = CAPTIONS[idx];
+    var fadeIn = smooth((t - cap.start) / 0.35);
+    var fadeOut = smooth((cap.end - t) / 0.35);
+    var alpha = Math.min(fadeIn, fadeOut);
+    if (alpha <= 0) return;
+
+    var maxWidth = 880;
+    var transSize = 36;
+    var ruSize = 27;
+    var transLine, ruLine;
+    var transFont, ruFont;
+    var transLines, ruLines, total;
+
+    for (var attempt = 0; attempt < 5; attempt++) {
+      transLine = Math.round(transSize * 1.34);
+      ruLine = Math.round(ruSize * 1.42);
+      transFont = '600 ' + transSize + 'px ' + SANS;
+      ruFont = '500 ' + ruSize + 'px ' + SANS;
+      ctx.font = transFont;
+      transLines = wrapText(ctx, cap.trans, maxWidth);
+      ctx.font = ruFont;
+      ruLines = wrapText(ctx, cap.ru, maxWidth);
+      total = transLines.length * transLine + 18 + ruLines.length * ruLine;
+      if (total <= 500) break;
+      transSize -= 2;
+      ruSize -= 2;
+    }
+
+    var areaTop = 300;
+    var areaBottom = 830;
+    var y = areaTop + Math.max(0, (areaBottom - areaTop - total) / 2);
+
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (var i = 0; i < TRANS.length; i++) {
-      var la = fade(t, 0.3 + i * 0.08, 0.55);
-      if (la <= 0) continue;
-      ctx.globalAlpha = la;
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '600 38px ' + SANS;
-      ctx.fillText(TRANS[i], 540, 320 + i * 56);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = transFont;
+    for (var a = 0; a < transLines.length; a++) {
+      ctx.fillText(transLines[a], 540, y + transLine / 2);
+      y += transLine;
     }
-    for (var j = 0; j < TRANSLATION.length; j++) {
-      var ta = fade(t, 0.85 + j * 0.07, 0.55);
-      if (ta <= 0) continue;
-      ctx.globalAlpha = ta;
-      ctx.fillStyle = 'rgba(244,241,234,0.72)';
-      ctx.font = '500 29px ' + SANS;
-      ctx.fillText(TRANSLATION[j], 540, 584 + j * 46);
+    y += 9;
+    ctx.strokeStyle = 'rgba(233,195,117,0.38)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(496, y);
+    ctx.lineTo(584, y);
+    ctx.stroke();
+    y += 9;
+    ctx.fillStyle = 'rgba(244,241,234,0.78)';
+    ctx.font = ruFont;
+    for (var b = 0; b < ruLines.length; b++) {
+      ctx.fillText(ruLines[b], 540, y + ruLine / 2);
+      y += ruLine;
     }
     ctx.restore();
   }
@@ -483,6 +589,24 @@
     drawTreeStroke(ctx, t, 3.6, 'rgba(255,245,214,0.95)');
     ctx.restore();
 
+    for (var d = 0; d < LABELS.length; d++) {
+      if (t >= LABELS[d].nodeDelay) continue;
+      var da = fade(t, 2.6 + d * 0.12, 0.6);
+      if (da <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = da;
+      ctx.fillStyle = 'rgba(233,195,117,0.20)';
+      ctx.beginPath();
+      ctx.arc(LABELS[d].node.x, LABELS[d].node.y, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(233,195,117,0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(LABELS[d].node.x, LABELS[d].node.y, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (var i = 0; i < LABELS.length; i++) {
       var lb = LABELS[i];
       var na = clamp01((t - lb.nodeDelay) / 0.55);
@@ -519,6 +643,7 @@
     ctx.drawImage(bgCanvas, 0, 0, W, H);
     drawStars(ctx, t);
     drawTopText(ctx, t, assets || {});
+    drawCaptions(ctx, t);
     drawTree(ctx, t);
     drawHandle(ctx, t);
 
