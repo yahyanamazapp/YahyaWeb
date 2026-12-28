@@ -215,6 +215,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor"/></svg>',
     stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>',
     story: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v6m0 0-2.2-2.2M12 14.5l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10.4 5-3.2v9.6l-5-3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 9.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>',
@@ -1410,11 +1411,11 @@
     });
   }
 
-  function saveVideo(blob) {
+  function saveVideo(blob, fileName) {
     try {
       var url = URL.createObjectURL(blob);
       var link = document.createElement('a');
-      link.download = 'yahya-dua.mp4';
+      link.download = fileName || 'yahya-dua.mp4';
       link.href = url;
       document.body.appendChild(link);
       link.click();
@@ -1440,9 +1441,10 @@
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
   }
 
-  function openVideoPreview(blob, caption) {
+  function openVideoPreview(blob, caption, fileName) {
     closeVideoPreview();
     var shareCaption = caption || SHARE_CAPTION;
+    var videoFileName = fileName || 'yahya-dua.mp4';
     var url = URL.createObjectURL(blob);
     var overlay = document.createElement('div');
     overlay.className = 'progress-backdrop';
@@ -1476,7 +1478,7 @@
         var file = null;
         if (typeof File !== 'undefined') {
           try {
-            file = new File([blob], 'yahya-dua.mp4', { type: blob.type || 'video/mp4' });
+            file = new File([blob], videoFileName, { type: blob.type || 'video/mp4' });
           } catch (e) {
             file = null;
           }
@@ -1486,15 +1488,15 @@
             closeVideoPreview();
           }).catch(function (error) {
             if (error && error.name === 'AbortError') return;
-            saveVideo(blob);
+            saveVideo(blob, videoFileName);
           });
           return;
         }
-        saveVideo(blob);
+        saveVideo(blob, videoFileName);
       });
     }
     var saveBtn = document.getElementById('videoSaveBtn');
-    if (saveBtn) saveBtn.addEventListener('click', function () { saveVideo(blob); });
+    if (saveBtn) saveBtn.addEventListener('click', function () { saveVideo(blob, videoFileName); });
     var closeBtn = document.getElementById('videoCloseBtn');
     if (closeBtn) closeBtn.addEventListener('click', closeVideoPreview);
     overlay.addEventListener('click', function (event) {
@@ -1502,7 +1504,7 @@
     });
   }
 
-  function showVideoProgress(text) {
+  function showVideoProgress(text, subtitle, onCancel) {
     hideVideoProgress();
     var overlay = document.createElement('div');
     overlay.className = 'progress-backdrop';
@@ -1511,10 +1513,20 @@
       '<div class="progress-card">' +
         '<div class="progress-spinner"></div>' +
         '<div class="progress-text" id="videoProgressText"></div>' +
-        '<div class="progress-sub">Так видео будет с озвучкой и логотипом</div>' +
+        '<div class="progress-sub">' + esc(subtitle || 'Так видео будет с озвучкой и логотипом') + '</div>' +
+        (onCancel ? '<button type="button" class="btn small" id="videoProgressCancel">Отмена</button>' : '') +
       '</div>';
     document.body.appendChild(overlay);
     setVideoProgressText(text || 'Создаём видео с озвучкой…');
+    if (onCancel) {
+      var cancelBtn = document.getElementById('videoProgressCancel');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+          cancelBtn.disabled = true;
+          onCancel();
+        });
+      }
+    }
   }
 
   function setVideoProgressText(text) {
@@ -4378,6 +4390,597 @@
     render();
   }
 
+  // MARK: - Quran video
+
+  var QURAN_VIDEO_W = 1080;
+  var QURAN_VIDEO_H = 1920;
+  var QURAN_VIDEO_FPS = 10;
+  var quranVideoBusy = false;
+  var quranVideoAbort = false;
+  var quranVideoAbortController = null;
+
+  function quranVideoCaption(meta, surahNumber, from, to, count) {
+    var title = meta && meta.name ? 'Сура «' + meta.name + '»' : 'Сура ' + surahNumber;
+    if (from !== 1 || to !== count) title += ' · аяты ' + from + '–' + to;
+    return title + '\n\n' + SHARE_CAPTION;
+  }
+
+  function fetchQuranAudioArrayBuffer(url) {
+    function attempt() {
+      var opts = {};
+      if (quranVideoAbortController && typeof AbortController !== 'undefined') {
+        opts.signal = quranVideoAbortController.signal;
+      }
+      return fetch(url, opts).then(function (response) {
+        if (!response.ok) throw new Error('audio');
+        return response.arrayBuffer();
+      });
+    }
+    return attempt().catch(function (err) {
+      if (quranVideoAbort) throw err;
+      return new Promise(function (resolve) { setTimeout(resolve, 450); }).then(attempt);
+    });
+  }
+
+  function decodeQuranAudio(audioCtx, arrayBuffer) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function ok(buffer) {
+        if (settled) return;
+        settled = true;
+        resolve(buffer);
+      }
+      function bad(err) {
+        if (settled) return;
+        settled = true;
+        reject(err || new Error('audio'));
+      }
+      try {
+        var result = audioCtx.decodeAudioData(arrayBuffer, ok, bad);
+        if (result && typeof result.then === 'function') result.then(ok, bad);
+      } catch (e) {
+        bad(e);
+      }
+    });
+  }
+
+  function createQuranVideoBase(meta, surahNumber, logo) {
+    var canvas = document.createElement('canvas');
+    canvas.width = QURAN_VIDEO_W;
+    canvas.height = QURAN_VIDEO_H;
+    var ctx = canvas.getContext('2d');
+    var gradient = ctx.createLinearGradient(0, 0, 0, QURAN_VIDEO_H);
+    gradient.addColorStop(0, '#184a36');
+    gradient.addColorStop(1, '#051510');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, QURAN_VIDEO_W, QURAN_VIDEO_H);
+
+    try {
+      var noiseCanvas = document.createElement('canvas');
+      noiseCanvas.width = 540;
+      noiseCanvas.height = 960;
+      var noiseCtx = noiseCanvas.getContext('2d');
+      var noiseData = noiseCtx.createImageData(540, 960);
+      var nd = noiseData.data;
+      for (var ni = 0; ni < nd.length; ni += 4) {
+        var nv = 128 + Math.floor(Math.random() * 97) - 48;
+        nd[ni] = nv;
+        nd[ni + 1] = nv;
+        nd[ni + 2] = nv;
+        nd[ni + 3] = 14;
+      }
+      noiseCtx.putImageData(noiseData, 0, 0);
+      ctx.drawImage(noiseCanvas, 0, 0, QURAN_VIDEO_W, QURAN_VIDEO_H);
+    } catch (e) {}
+
+    ctx.strokeStyle = 'rgba(233,195,117,0.35)';
+    ctx.lineWidth = 3;
+    canvasRoundRect(ctx, 46, 46, 988, 1828, 44);
+    ctx.stroke();
+
+    if (logo) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(540, 222, 86, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(logo, 454, 136, 172, 172);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(233,195,117,0.6)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(540, 222, 86, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(233,195,117,0.85)';
+    ctx.font = '600 22px ' + sans;
+    ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 344);
+
+    var title = 'Сура «' + (meta && meta.name ? meta.name : surahNumber) + '»';
+    var titleSize = 38;
+    ctx.font = '700 ' + titleSize + 'px ' + sans;
+    while (titleSize > 24 && ctx.measureText(title).width > 900) {
+      titleSize -= 2;
+      ctx.font = '700 ' + titleSize + 'px ' + sans;
+    }
+    ctx.fillStyle = '#e9c375';
+    ctx.fillText(title, 540, 400);
+
+    ctx.fillStyle = 'rgba(233,195,117,0.9)';
+    ctx.font = '700 30px ' + sans;
+    ctx.fillText('@yahya.namaz.app', 540, 1782);
+    ctx.fillStyle = 'rgba(244,241,234,0.55)';
+    ctx.font = '500 22px ' + sans;
+    ctx.fillText('Яхья · намаз, кибла, дуа', 540, 1822);
+    return canvas;
+  }
+
+  function drawQuranVideoAyah(ctx, baseCanvas, chapter, ayah) {
+    ctx.drawImage(baseCanvas, 0, 0);
+    var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
+    var arabicFont = '"Geeza Pro", "Noto Naskh Arabic", "Al Bayan", serif';
+    var maxWidth = 860;
+    var top = 462;
+    var bottom = 1688;
+    var available = bottom - top;
+    var totalCount = chapter.count || 0;
+    var arabicText = chapter.arabic && chapter.arabic[ayah] ? String(chapter.arabic[ayah]) : '';
+    var translationText = chapter.translation && chapter.translation[ayah] ? String(chapter.translation[ayah]) : '';
+
+    function layout(scale, withTranslation) {
+      var blocks = [];
+      blocks.push({
+        text: 'Аят ' + ayah + ' из ' + totalCount,
+        font: '700 ' + Math.round(27 * scale) + 'px ' + sans,
+        color: '#e9c375',
+        lineHeight: Math.round(40 * scale),
+        gap: 0,
+        rtl: false
+      });
+      if (arabicText) {
+        blocks.push({
+          text: arabicText,
+          font: '600 ' + Math.round(62 * scale) + 'px ' + arabicFont,
+          color: '#ffffff',
+          lineHeight: Math.round(106 * scale),
+          gap: Math.round(24 * scale),
+          rtl: true
+        });
+      }
+      if (withTranslation && translationText) {
+        blocks.push({
+          text: translationText,
+          font: '500 ' + Math.round(33 * scale) + 'px ' + sans,
+          color: '#f4f1ea',
+          lineHeight: Math.round(52 * scale),
+          gap: Math.round(22 * scale),
+          rtl: false
+        });
+      }
+      var prepared = [];
+      var totalHeight = 0;
+      for (var b = 0; b < blocks.length; b++) {
+        var blk = blocks[b];
+        ctx.font = blk.font;
+        var lines = wrapLines(ctx, blk.text, maxWidth);
+        prepared.push({ block: blk, lines: lines });
+        totalHeight += blk.gap + lines.length * blk.lineHeight;
+      }
+      return { prepared: prepared, totalHeight: totalHeight };
+    }
+
+    var scale = 1;
+    var withTranslation = !!translationText;
+    var result = layout(scale, withTranslation);
+    while (scale > 0.34 && result.totalHeight > available) {
+      scale -= 0.04;
+      result = layout(scale, withTranslation);
+    }
+    if (result.totalHeight > available && withTranslation) {
+      withTranslation = false;
+      scale = 1;
+      result = layout(scale, withTranslation);
+      while (scale > 0.36 && result.totalHeight > available) {
+        scale -= 0.04;
+        result = layout(scale, withTranslation);
+      }
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var y = top + Math.max(0, (available - result.totalHeight) / 2);
+    for (var p = 0; p < result.prepared.length; p++) {
+      var entry = result.prepared[p];
+      var blk = entry.block;
+      if (p > 0) y += blk.gap;
+      ctx.font = blk.font;
+      ctx.fillStyle = blk.color;
+      ctx.direction = blk.rtl ? 'rtl' : 'ltr';
+      for (var l = 0; l < entry.lines.length; l++) {
+        ctx.fillText(entry.lines[l], 540, y + blk.lineHeight / 2);
+        y += blk.lineHeight;
+      }
+      ctx.direction = 'ltr';
+    }
+  }
+
+  function encodeQuranAudioBuffer(audioEncoder, buffer, sampleRate, sampleOffset, isCancelled, checkFailure) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var channels = buffer.numberOfChannels || 1;
+        var len = buffer.length;
+        var mono;
+        if (channels === 1) {
+          mono = buffer.getChannelData(0);
+        } else {
+          mono = new Float32Array(len);
+          for (var c = 0; c < channels; c++) {
+            var chData = buffer.getChannelData(c);
+            for (var i = 0; i < len; i++) mono[i] += chData[i] / channels;
+          }
+        }
+        (async function () {
+          try {
+            var chunkSize = 24000;
+            for (var off = 0; off < len; off += chunkSize) {
+              if (isCancelled && isCancelled()) throw new Error('cancelled');
+              if (checkFailure && checkFailure()) throw checkFailure();
+              var size = Math.min(chunkSize, len - off);
+              var part = new Float32Array(size);
+              part.set(mono.subarray(off, off + size));
+              var audioData = new AudioData({
+                format: 'f32-planar',
+                sampleRate: sampleRate,
+                numberOfFrames: size,
+                numberOfChannels: 1,
+                timestamp: Math.round((sampleOffset + off) * 1000000 / sampleRate),
+                data: part
+              });
+              audioEncoder.encode(audioData);
+              audioData.close();
+              if (audioEncoder.encodeQueueSize > 8) {
+                await new Promise(function (r) { setTimeout(r, 5); });
+              }
+            }
+            resolve();
+          } catch (e) {
+            reject(e);
+          }
+        })();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function encodeQuranSurahVideo(options) {
+    return new Promise(function (resolve, reject) {
+      if (!supportsWebCodecsVideo()) {
+        reject(new Error('unsupported'));
+        return;
+      }
+      var audioCtx = options.audioCtx;
+      var sampleRate = audioCtx && audioCtx.sampleRate ? audioCtx.sampleRate : 44100;
+      var width = QURAN_VIDEO_W;
+      var height = QURAN_VIDEO_H;
+      var fps = QURAN_VIDEO_FPS;
+      var chapter = options.chapter;
+      var surah = options.surah;
+      var from = options.from;
+      var to = options.to;
+      var isCancelled = options.isCancelled || function () { return false; };
+      var canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      var ctx = canvas.getContext('2d');
+      var baseCanvas = createQuranVideoBase(options.meta, surah, options.logo);
+      var target = new window.Mp4Muxer.ArrayBufferTarget();
+      var muxer = new window.Mp4Muxer.Muxer({
+        target: target,
+        video: { codec: 'avc', width: width, height: height },
+        audio: { codec: 'aac', numberOfChannels: 1, sampleRate: sampleRate },
+        fastStart: 'in-memory'
+      });
+      var failure = null;
+      var videoEncoder = new VideoEncoder({
+        output: function (chunk, meta) {
+          try { muxer.addVideoChunk(chunk, meta); } catch (e) { failure = e; }
+        },
+        error: function (e) { failure = e; }
+      });
+      var audioEncoder = new AudioEncoder({
+        output: function (chunk, meta) {
+          try {
+            var outMeta;
+            if (meta && meta.decoderConfig) {
+              outMeta = {};
+              for (var mk in meta) outMeta[mk] = meta[mk];
+              var asc = audioDescriptionBytes(meta.decoderConfig.description);
+              if (asc) {
+                var cfg = {};
+                for (var ck in meta.decoderConfig) cfg[ck] = meta.decoderConfig[ck];
+                cfg.description = asc;
+                outMeta.decoderConfig = cfg;
+              } else {
+                delete outMeta.decoderConfig;
+              }
+            }
+            muxer.addAudioChunk(chunk, outMeta);
+          } catch (e) { failure = e; }
+        },
+        error: function (e) { failure = e; }
+      });
+      try {
+        videoEncoder.configure({
+          codec: 'avc1.640028',
+          width: width,
+          height: height,
+          bitrate: 3000000,
+          framerate: fps,
+          latencyMode: 'quality',
+          avc: { format: 'avc' }
+        });
+        audioEncoder.configure({
+          codec: 'mp4a.40.2',
+          sampleRate: sampleRate,
+          numberOfChannels: 1,
+          bitrate: 128000
+        });
+      } catch (e) {
+        try { videoEncoder.close(); } catch (e2) {}
+        try { audioEncoder.close(); } catch (e3) {}
+        reject(e);
+        return;
+      }
+
+      var frameIndex = 0;
+      var lastVideoTimestamp = -1;
+      var lastKeyTime = -1000;
+      var audioSampleOffset = 0;
+
+      (async function () {
+        try {
+          for (var ayah = from; ayah <= to; ayah++) {
+            if (isCancelled()) throw new Error('cancelled');
+            if (failure) throw failure;
+            if (options.onProgress) options.onProgress({ phase: 'load', ayah: ayah, from: from, to: to });
+            var url = quranAudioUrl(surah, ayah);
+            var raw = await fetchQuranAudioArrayBuffer(url);
+            if (isCancelled()) throw new Error('cancelled');
+            var buffer = await decodeQuranAudio(audioCtx, raw);
+            if (isCancelled()) throw new Error('cancelled');
+            var duration = buffer.length / sampleRate;
+            if (!(duration > 0)) throw new Error('audio');
+            if (options.onProgress) options.onProgress({ phase: 'encode', ayah: ayah, from: from, to: to });
+
+            drawQuranVideoAyah(ctx, baseCanvas, chapter, ayah);
+
+            var ayahStart = audioSampleOffset / sampleRate;
+            var ayahEnd = ayahStart + duration;
+            var frameTimes = [];
+            var tt = ayahStart;
+            while (tt < ayahEnd - 0.02) {
+              frameTimes.push(tt);
+              tt += 1 / fps;
+            }
+            if (!frameTimes.length) frameTimes.push(ayahStart);
+            for (var fi = 0; fi < frameTimes.length; fi++) {
+              if (failure) throw failure;
+              if (isCancelled()) throw new Error('cancelled');
+              var ft = frameTimes[fi];
+              var nextT = fi + 1 < frameTimes.length ? frameTimes[fi + 1] : ayahEnd;
+              var ts = Math.round(ft * 1000000);
+              if (ts <= lastVideoTimestamp) ts = lastVideoTimestamp + 1;
+              lastVideoTimestamp = ts;
+              var durUs = Math.max(1000, Math.round((nextT - ft) * 1000000));
+              var isKey = fi === 0 || (ft - lastKeyTime >= 2);
+              var frame = new VideoFrame(canvas, {
+                timestamp: ts,
+                duration: durUs
+              });
+              videoEncoder.encode(frame, { keyFrame: isKey });
+              frame.close();
+              if (isKey) lastKeyTime = ft;
+              frameIndex++;
+              if (videoEncoder.encodeQueueSize > 6) {
+                await new Promise(function (r) { setTimeout(r, 8); });
+              }
+            }
+
+            await encodeQuranAudioBuffer(
+              audioEncoder,
+              buffer,
+              sampleRate,
+              audioSampleOffset,
+              isCancelled,
+              function () { return failure; }
+            );
+            audioSampleOffset += buffer.length;
+            await new Promise(function (r) { setTimeout(r, 0); });
+          }
+
+          if (failure) throw failure;
+          await videoEncoder.flush();
+          await audioEncoder.flush();
+          if (failure) throw failure;
+          muxer.finalize();
+          try { videoEncoder.close(); } catch (e) {}
+          try { audioEncoder.close(); } catch (e) {}
+          resolve(new Blob([target.buffer], { type: 'video/mp4' }));
+        } catch (e) {
+          try { videoEncoder.close(); } catch (e2) {}
+          try { audioEncoder.close(); } catch (e3) {}
+          reject(e);
+        }
+      })();
+    });
+  }
+
+  function closeQuranVideoSheet() {
+    var sheet = document.getElementById('quranVideoSheet');
+    if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+  }
+
+  function openQuranVideoSheet(surahNumber, chapter, meta) {
+    if (!chapter) return;
+    if (!supportsWebCodecsVideo()) {
+      toast('Создание видео не поддерживается этим браузером');
+      return;
+    }
+    closeQuranVideoSheet();
+    var count = chapter.count;
+    var reciterName = '';
+    var reciterId = currentQuranReciter();
+    for (var i = 0; i < QURAN_RECITERS.length; i++) {
+      if (QURAN_RECITERS[i].id === reciterId) {
+        reciterName = QURAN_RECITERS[i].name;
+        break;
+      }
+    }
+    var backdrop = document.createElement('div');
+    backdrop.className = 'sheet-backdrop';
+    backdrop.id = 'quranVideoSheet';
+    backdrop.innerHTML =
+      '<div class="sheet" role="dialog" aria-modal="true" aria-label="Видео из суры">' +
+        '<div class="sheet-head"><h2>Видео из суры</h2>' +
+          '<button type="button" class="icon-btn" id="closeQuranVideoSheet" aria-label="Закрыть">✕</button>' +
+        '</div>' +
+        '<div class="sheet-body">' +
+          '<p class="hint" style="padding:0">Аяты появятся на видео одновременно с голосом чтеца.</p>' +
+          '<div class="quran-video-range">' +
+            '<label>С аята<input class="search-input" id="quranVideoFrom" type="number" min="1" max="' + count + '" inputmode="numeric" value="1"></label>' +
+            '<label>По аят<input class="search-input" id="quranVideoTo" type="number" min="1" max="' + count + '" inputmode="numeric" value="' + count + '"></label>' +
+          '</div>' +
+          '<p class="hint" style="padding:0">Чтец: ' + esc(reciterName) + '. Видео создаётся на телефоне — для длинных сур лучше выбрать несколько аятов.</p>' +
+          '<button type="button" class="btn gold" id="quranVideoCreateBtn" style="width:100%">Создать видео</button>' +
+          '<button type="button" class="btn" id="quranVideoCancelBtn" style="width:100%">Отмена</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener('click', function (event) {
+      if (event.target === backdrop) closeQuranVideoSheet();
+    });
+    var closeBtn = document.getElementById('closeQuranVideoSheet');
+    if (closeBtn) closeBtn.addEventListener('click', closeQuranVideoSheet);
+    var cancelBtn = document.getElementById('quranVideoCancelBtn');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeQuranVideoSheet);
+    var createBtn = document.getElementById('quranVideoCreateBtn');
+    if (createBtn) {
+      createBtn.addEventListener('click', function () {
+        var fromInput = document.getElementById('quranVideoFrom');
+        var toInput = document.getElementById('quranVideoTo');
+        var fromVal = Math.floor(Number(fromInput ? fromInput.value : 1));
+        var toVal = Math.floor(Number(toInput ? toInput.value : count));
+        if (!(fromVal >= 1 && fromVal <= count)) {
+          toast('Укажите номер первого аята от 1 до ' + count);
+          return;
+        }
+        if (!(toVal >= 1 && toVal <= count)) {
+          toast('Укажите номер последнего аята от 1 до ' + count);
+          return;
+        }
+        if (toVal < fromVal) {
+          toast('Последний аят должен быть не меньше первого');
+          return;
+        }
+        closeQuranVideoSheet();
+        createQuranSurahVideo(surahNumber, fromVal, toVal, chapter, meta);
+      });
+    }
+  }
+
+  function createQuranSurahVideo(surahNumber, from, to, chapter, meta) {
+    if (quranVideoBusy) return;
+    if (!supportsWebCodecsVideo()) {
+      toast('Создание видео не поддерживается этим браузером');
+      return;
+    }
+    if (!chapter) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) {
+      toast('Не удалось создать видео');
+      return;
+    }
+    var audioCtx = null;
+    try {
+      audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {
+      audioCtx = null;
+    }
+    if (!audioCtx) {
+      toast('Не удалось создать видео');
+      return;
+    }
+    stopAudio();
+    stopNameQueue();
+    stopQuranAudio();
+    quranVideoBusy = true;
+    quranVideoAbort = false;
+    quranVideoAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var totalAyahs = to - from + 1;
+    showVideoProgress('Готовим видео из суры…', 'Аяты появятся на видео вместе с чтением чтеца.', function () {
+      quranVideoAbort = true;
+      if (quranVideoAbortController) {
+        try { quranVideoAbortController.abort(); } catch (e) {}
+      }
+      setVideoProgressText('Отменяем…');
+    });
+    loadLogoImage().then(function (logo) {
+      return encodeQuranSurahVideo({
+        audioCtx: audioCtx,
+        surah: surahNumber,
+        chapter: chapter,
+        meta: meta,
+        from: from,
+        to: to,
+        logo: logo,
+        isCancelled: function () { return quranVideoAbort; },
+        onProgress: function (info) {
+          var step = info.ayah - from + 1;
+          if (info.phase === 'load') {
+            setVideoProgressText('Загружаем аят ' + info.ayah + ' · ' + step + ' из ' + totalAyahs);
+          } else {
+            setVideoProgressText('Создаём видео… аят ' + info.ayah + ' · ' + step + ' из ' + totalAyahs);
+          }
+        }
+      });
+    }).then(function (blob) {
+      quranVideoBusy = false;
+      quranVideoAbortController = null;
+      try { audioCtx.close(); } catch (e) {}
+      hideVideoProgress();
+      if (quranVideoAbort) {
+        toast('Создание видео отменено');
+        return;
+      }
+      var fileName = 'yahya-sura-' + surahNumber + (from > 1 || to < chapter.count ? '-' + from + '-' + to : '') + '.mp4';
+      openVideoPreview(blob, quranVideoCaption(meta, surahNumber, from, to, chapter.count), fileName);
+    }).catch(function (error) {
+      quranVideoBusy = false;
+      quranVideoAbortController = null;
+      try { audioCtx.close(); } catch (e) {}
+      hideVideoProgress();
+      if (quranVideoAbort || (error && error.message === 'cancelled')) {
+        toast('Создание видео отменено');
+        return;
+      }
+      if (error && error.message === 'unsupported') {
+        toast('Создание видео не поддерживается этим браузером');
+        return;
+      }
+      if (error && error.message === 'audio') {
+        toast('Не удалось загрузить озвучку. Проверьте интернет и попробуйте снова.');
+        return;
+      }
+      toast('Не удалось создать видео. Попробуйте ещё раз.');
+    });
+  }
+
   function renderQuranSurah(root) {
     var n = Number(state.quranSurah);
     var meta = findQuranSurahMeta(n);
@@ -4474,6 +5077,7 @@
           '<span class="quran-reciter-label">Чтец</span>' +
           '<select id="quranReciterSelect" class="quran-select" aria-label="Чтец">' + reciterOptions + '</select>' +
         '</div>' +
+        '<button type="button" class="btn quran-video-btn" id="quranVideoBtn">' + ICONS.video + '<span>Видео с озвучкой</span></button>' +
       '</div>' +
       bismillahHtml +
       '<div id="quranAyahList" class="quran-ayahs" style="--quran-arabic:' + fontSize + 'px">' + ayahsHtml + '</div>' +
@@ -4498,6 +5102,12 @@
     if (listenSurah) {
       listenSurah.addEventListener('click', function () {
         toggleQuranSurahAudio(n);
+      });
+    }
+    var videoBtn = document.getElementById('quranVideoBtn');
+    if (videoBtn) {
+      videoBtn.addEventListener('click', function () {
+        openQuranVideoSheet(n, chapter, meta);
       });
     }
     var reciterSelect = document.getElementById('quranReciterSelect');
