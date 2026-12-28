@@ -299,6 +299,7 @@
     adhanEnabled: storeGet('adhan', true),
     hadithSlots: normalizeHadithSlots(storeGet('hadithSlots', null)),
     hadithNotifFavOnly: storeGet('hadithNotifFavOnly', false),
+    tasbihReminder: storeGet('tasbihReminder', false),
     tab: 'prayer',
     prevTab: 'prayer',
     schedule: [],
@@ -4264,6 +4265,10 @@
           '<span>Только избранные хадисы</span>' +
           '<button type="button" class="switch' + (state.hadithNotifFavOnly ? ' on' : '') + '" id="hadithFavToggle" aria-label="Только избранные хадисы"></button>' +
         '</div>' +
+        '<div class="settings-row" style="margin-top:10px">' +
+          '<span>Напоминать о тасбихе после намаза</span>' +
+          '<button type="button" class="switch' + (state.tasbihReminder ? ' on' : '') + '" id="tasbihReminderToggle" aria-label="Напоминать о тасбихе после намаза"></button>' +
+        '</div>' +
         '<p class="hint" style="margin-top:8px">' +
           (canNotify
             ? 'Уведомления приходят, пока сайт открыт или добавлен на экран «Домой»: время намаза, хадисы в выбранное время и каждую пятницу в 13:00 — «Пусть Аллах примет ваш намаз!».'
@@ -4460,6 +4465,15 @@
       hadithFavToggle.addEventListener('click', function () {
         state.hadithNotifFavOnly = !state.hadithNotifFavOnly;
         storeSet('hadithNotifFavOnly', state.hadithNotifFavOnly);
+        scheduleNotifications();
+        render();
+      });
+    }
+    var tasbihReminderToggle = document.getElementById('tasbihReminderToggle');
+    if (tasbihReminderToggle) {
+      tasbihReminderToggle.addEventListener('click', function () {
+        state.tasbihReminder = !state.tasbihReminder;
+        storeSet('tasbihReminder', state.tasbihReminder);
         scheduleNotifications();
         render();
       });
@@ -4688,6 +4702,39 @@
 
     scheduleHadithNotifications(now);
     scheduleAzkarNotifications(now);
+    scheduleTasbihNotifications(now);
+  }
+
+  function scheduleTasbihNotifications(now) {
+    if (!state.tasbihReminder) return;
+    var city = currentCity();
+    var scheduled = 0;
+    for (var i = 0; i < state.schedule.length && scheduled < 10; i++) {
+      var prayer = state.schedule[i];
+      var when = prayer.date + 10 * 60000;
+      if (when <= now) continue;
+      var delay = when - now;
+      if (delay > 2140000000) continue;
+      scheduled += 1;
+      (function (item, wait) {
+        var timer = setTimeout(function () {
+          try {
+            var notification = new Notification('Время тасбиха после намаза', {
+              body: 'После намаза ' + item.name + ' · ' + city.name,
+              icon: 'assets/logo.png'
+            });
+            notification.onclick = function () {
+              try { window.focus(); } catch (e) {}
+              try { notification.close(); } catch (e) {}
+              state.tab = 'tasbih';
+              render();
+            };
+          } catch (e) {}
+          scheduleNotifications();
+        }, wait);
+        notificationTimers.push(timer);
+      })(prayer, delay);
+    }
   }
 
   function scheduleAzkarNotifications(now) {
