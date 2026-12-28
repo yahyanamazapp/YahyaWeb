@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/fetch-reel-audio.yml'
+      - 'assets/audio/ref_reel.mp4'
   workflow_dispatch:
 
 permissions:
@@ -20,19 +21,18 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y ffmpeg
           fi
-          python3 -m pip install --quiet yt-dlp
-      - name: Download audio
+      - name: Extract audio
         run: |
           mkdir -p assets/audio
-          yt-dlp --no-warnings --no-playlist -f "bestaudio/best" -x --audio-format mp3 --audio-quality 2 -o "/tmp/reel.%(ext)s" "https://www.instagram.com/reel/DgpiIB0qPM0/"
-          ls -lh /tmp
-          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 /tmp/reel.mp3
-          cp /tmp/reel.mp3 assets/audio/dua_knowledge_reel.mp3
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 assets/audio/ref_reel.mp4
+          ffmpeg -y -loglevel error -i assets/audio/ref_reel.mp4 -vn -acodec libmp3lame -b:a 128k assets/audio/dua_knowledge_reel.mp3
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 assets/audio/dua_knowledge_reel.mp3
+          ls -lh assets/audio
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/audio/dua_knowledge_reel.mp3
-          git rm -f .github/workflows/fetch-reel-audio.yml
+          git rm -f assets/audio/ref_reel.mp4 .github/workflows/fetch-reel-audio.yml
           git commit -m "Add audio from knowledge dua reel"
           git push
