@@ -968,9 +968,7 @@
     if (key.indexOf('dua:') === 0) {
       var dua = findDua(key.slice(4));
       if (!dua) return;
-      var urls = [];
-      if (dua.audio) urls.push(dua.audio);
-      urls = urls.concat(quranAyahUrls(dua.source));
+      var urls = dua.audio ? [dua.audio] : quranAyahUrls(dua.source);
       if (urls.length) playAudioQueue(key, urls);
       return;
     }
@@ -980,9 +978,12 @@
       if (!hadith) return;
       var extra = state.extras[index];
       var urls = [];
-      if (extra && extra.audio) urls.push(extra.audio);
-      var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
-      urls = urls.concat(quranAyahUrls(source));
+      if (extra && extra.audio) {
+        urls.push(extra.audio);
+      } else {
+        var source = (extra ? extra.note + ' ' : '') + hadithSource(hadith);
+        urls = quranAyahUrls(source);
+      }
       if (urls.length) playAudioQueue(key, urls);
     }
   }
