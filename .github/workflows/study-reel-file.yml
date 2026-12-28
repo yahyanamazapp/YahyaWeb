@@ -1,0 +1,62 @@
+name: Study reel from file
+
+on:
+  push:
+    paths:
+      - '.github/workflows/study-reel-file.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m pip install --quiet faster-whisper
+      - name: Frames and audio
+        run: |
+          python3 - <<'PY'
+          import subprocess, json
+          f = '_tmp/reel_video.mp4'
+          out = subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','json',f], text=True)
+          dur = float(json.loads(out)['format']['duration'])
+          print('duration', dur)
+          for i in range(12):
+              t = max(0, dur * (i + 0.5) / 12)
+              subprocess.run(['ffmpeg','-y','-loglevel','error','-ss',str(t),'-i',f,'-frames:v','1','-q:v','3',f'_tmp/reel_file_f{i+1}.jpg'])
+          subprocess.run(['ffmpeg','-y','-loglevel','error','-i',f,'-vf','fps=1/2,scale=360:-1,tile=4x4','-frames:v','12','_tmp/reel_file_sheet_%02d.jpg'])
+          subprocess.run(['ffmpeg','-y','-loglevel','error','-i',f,'-vn','-acodec','libmp3lame','-b:a','96k','_tmp/reel_file.mp3'])
+          PY
+          ls -lh _tmp | head -80
+      - name: Transcribe
+        run: |
+          python3 - <<'PY' > _tmp/reel_file_transcribe.log 2>&1
+          from faster_whisper import WhisperModel
+          import subprocess
+          import numpy as np
+          raw = subprocess.check_output(['ffmpeg','-nostats','-loglevel','error','-i','_tmp/reel_file.mp3','-f','s16le','-ac','1','-ar','16000','-'])
+          audio = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+          model = WhisperModel("small", device="cpu", compute_type="int8")
+          segments, info = model.transcribe(audio, beam_size=1)
+          lines = [f"lang={info.language} dur={info.duration:.1f}"]
+          for seg in segments:
+              lines.append(f"[{seg.start:.1f}-{seg.end:.1f}] {seg.text.strip()}")
+          open('_tmp/reel_file_transcript.txt','w').write('\n'.join(lines) + '\n')
+          print('\n'.join(lines))
+          PY
+          tail -40 _tmp/reel_file_transcribe.log
+      - name: Commit
+        run: |
+          rm -f _tmp/reel_file.mp3 _tmp/reel_file_transcribe.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _tmp/reel_file_f*.jpg _tmp/reel_file_sheet_*.jpg _tmp/reel_file_transcript.txt
+          git commit -m "Study reel DhdF-UPS8_b frames and transcript" || true
+          git push
