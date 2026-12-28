@@ -622,6 +622,132 @@ a.icon-btn {
   color: #fff;
 }
 
+.name-learn-btn {
+  width: 100%;
+}
+
+.name-learned {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--emerald);
+}
+
+.name-card.learned {
+  border-color: rgba(55, 163, 118, 0.45);
+}
+
+/* 99 names trainer */
+.name-cards-progress {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--gold);
+}
+
+.name-cards-track {
+  height: 6px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.name-cards-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold);
+  transition: width 0.3s ease;
+}
+
+.name-card-stage {
+  margin: 4px 0;
+}
+
+.name-flip {
+  display: block;
+  width: 100%;
+  height: 300px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  perspective: 1200px;
+}
+
+.name-flip-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.45s ease;
+}
+
+.name-flip-inner.flipped {
+  transform: rotateY(180deg);
+}
+
+.name-flip-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  border-radius: 26px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(233, 195, 117, 0.08), transparent 55%), var(--panel);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.name-flip-back {
+  transform: rotateY(180deg);
+}
+
+.name-flip-arabic {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.name-flip-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.name-flip-name {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--gold);
+  text-align: center;
+}
+
+.name-flip-meaning {
+  font-size: 19px;
+  color: var(--text);
+  text-align: center;
+}
+
+.name-cards-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.name-cards-actions .btn {
+  flex: 1;
+  padding: 14px 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
 .card-actions {
   display: flex;
   align-items: center;

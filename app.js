@@ -314,6 +314,9 @@
     expandedDuas: {},
     names: [],
     namesQuery: '',
+    learnedNames: storeGet('learnedNames', []),
+    nameCardN: null,
+    nameCardFlipped: false,
     favQuery: '',
     favMode: 'hadiths',
     helpQuery: '',
@@ -1962,6 +1965,7 @@
     else if (state.tab === 'azkar') renderAzkar(view);
     else if (state.tab === 'quran') renderQuran(view);
     else if (state.tab === 'names') renderNames(view);
+    else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
     else if (state.tab === 'prayer') renderPrayer(view);
     else if (state.tab === 'qibla') renderQibla(view);
@@ -3197,6 +3201,58 @@
     return null;
   }
 
+  function learnedNameList() {
+    if (!Array.isArray(state.learnedNames)) return [];
+    var out = [];
+    for (var i = 0; i < state.learnedNames.length; i++) {
+      var n = Number(state.learnedNames[i]);
+      if (n >= 1 && n <= 99 && out.indexOf(n) === -1) out.push(n);
+    }
+    return out;
+  }
+
+  function nameIsLearned(n) {
+    return learnedNameList().indexOf(Number(n)) !== -1;
+  }
+
+  function markNameLearned(n) {
+    n = Number(n);
+    var list = learnedNameList();
+    if (list.indexOf(n) === -1) {
+      list.push(n);
+      state.learnedNames = list;
+      storeSet('learnedNames', list);
+    }
+  }
+
+  function firstUnlearnedName() {
+    var learned = learnedNameList();
+    for (var i = 0; i < state.names.length; i++) {
+      var item = state.names[i];
+      if (item && item.n && learned.indexOf(Number(item.n)) === -1) return item;
+    }
+    return null;
+  }
+
+  function nextUnlearnedName(currentN) {
+    var items = state.names;
+    if (!items.length) return null;
+    var learned = learnedNameList();
+    var start = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] && Number(items[i].n) === Number(currentN)) {
+        start = i;
+        break;
+      }
+    }
+    for (var step = 1; step <= items.length; step++) {
+      var idx = (start + step + items.length) % items.length;
+      var item = items[idx];
+      if (item && item.n && learned.indexOf(Number(item.n)) === -1) return item;
+    }
+    return null;
+  }
+
   function renderNames(root) {
     root.innerHTML =
       '<div class="view-head">' +
@@ -3205,6 +3261,7 @@
         '</button>' +
         '<h1>99 имён Аллаха</h1>' +
       '</div>' +
+      '<button type="button" class="btn gold name-learn-btn" id="namesLearnBtn">Учить карточками</button>' +
       '<div class="search-bar">' +
         '<input id="namesSearch" class="search-input" type="search" placeholder="Поиск по именам" value="' + esc(state.namesQuery) + '" autocomplete="off">' +
       '</div>' +
@@ -3214,6 +3271,15 @@
     if (back) {
       back.addEventListener('click', function () {
         state.tab = state.prevTab || 'settings';
+        render();
+      });
+    }
+    var learnBtn = document.getElementById('namesLearnBtn');
+    if (learnBtn) {
+      learnBtn.addEventListener('click', function () {
+        state.nameCardN = null;
+        state.nameCardFlipped = false;
+        state.tab = 'namecards';
         render();
       });
     }
@@ -3231,18 +3297,21 @@
     var list = document.getElementById('namesList');
     if (!list) return;
     var query = norm(state.namesQuery);
+    var learned = learnedNameList();
     var html = '';
     for (var i = 0; i < state.names.length; i++) {
       var item = state.names[i];
       if (!item || !item.n) continue;
       var haystack = norm([item.name, item.meaning, item.arabic, String(item.n)].join(' '));
       if (query && haystack.indexOf(query) === -1) continue;
+      var learnedItem = learned.indexOf(Number(item.n)) !== -1;
       html +=
-        '<div class="card name-card">' +
+        '<div class="card name-card' + (learnedItem ? ' learned' : '') + '">' +
           '<div class="name-head">' +
             '<span class="name-number">' + esc(item.n) + '</span>' +
             '<span class="arabic name-arabic">' + esc(item.arabic || '') + '</span>' +
           '</div>' +
+          (learnedItem ? '<p class="name-learned">✓ Выучено</p>' : '') +
           '<p class="name-title">' + esc(item.name || '') + '</p>' +
           '<p class="card-text muted">' + esc(item.meaning || '') + '</p>' +
           '<div class="card-actions">' +
@@ -3253,6 +3322,99 @@
     if (!html) html = '<div class="empty">Ничего не найдено.</div>';
     list.innerHTML = html;
     bindListenButtons(list);
+  }
+
+  function renderNameCards(root) {
+    var learned = learnedNameList();
+    var total = state.names.length;
+    var done = 0;
+    for (var d = 0; d < learned.length; d++) {
+      if (findName(learned[d])) done += 1;
+    }
+    var item = null;
+    if (state.nameCardN != null) {
+      var found = findName(state.nameCardN);
+      if (found && !nameIsLearned(found.n)) item = found;
+    }
+    if (!item) item = firstUnlearnedName();
+    state.nameCardN = item ? item.n : null;
+    var percent = total ? Math.round(done * 100 / total) : 0;
+    var cardHtml;
+    if (!item) {
+      cardHtml =
+        '<div class="card name-cards-done">' +
+          '<p class="name-title">Все ' + esc(total) + ' имён выучены</p>' +
+          '<p class="card-text muted">Вы отметили все имена как выученные.</p>' +
+        '</div>';
+    } else {
+      cardHtml =
+        '<div class="name-card-stage">' +
+          '<button type="button" class="name-flip" id="nameFlipCard" aria-label="Перевернуть карточку">' +
+            '<span class="name-flip-inner' + (state.nameCardFlipped ? ' flipped' : '') + '">' +
+              '<span class="name-flip-face name-flip-front">' +
+                '<span class="name-number">' + esc(item.n) + '</span>' +
+                '<span class="arabic name-flip-arabic">' + esc(item.arabic || '') + '</span>' +
+                '<span class="name-flip-hint">Нажмите, чтобы увидеть значение</span>' +
+              '</span>' +
+              '<span class="name-flip-face name-flip-back">' +
+                '<span class="name-number">' + esc(item.n) + '</span>' +
+                '<span class="name-flip-name">' + esc(item.name || '') + '</span>' +
+                '<span class="name-flip-meaning">' + esc(item.meaning || '') + '</span>' +
+              '</span>' +
+            '</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="name-cards-actions">' +
+          '<button type="button" class="btn" id="nameUnknownBtn">Не знаю</button>' +
+          '<button type="button" class="btn gold" id="nameKnownBtn">Знаю</button>' +
+        '</div>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="nameCardsBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Учить карточками</h1>' +
+      '</div>' +
+      '<div class="name-cards-progress">Выучено ' + esc(done) + ' из ' + esc(total) + '</div>' +
+      '<div class="name-cards-track"><div class="name-cards-fill" style="width:' + percent + '%"></div></div>' +
+      cardHtml;
+
+    var back = document.getElementById('nameCardsBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.nameCardFlipped = false;
+        state.tab = 'names';
+        render();
+      });
+    }
+    var flip = document.getElementById('nameFlipCard');
+    if (flip) {
+      flip.addEventListener('click', function () {
+        state.nameCardFlipped = !state.nameCardFlipped;
+        var inner = flip.querySelector('.name-flip-inner');
+        if (inner) inner.classList.toggle('flipped', state.nameCardFlipped);
+      });
+    }
+    var unknown = document.getElementById('nameUnknownBtn');
+    if (unknown && item) {
+      unknown.addEventListener('click', function () {
+        var next = nextUnlearnedName(item.n);
+        state.nameCardN = next ? next.n : null;
+        state.nameCardFlipped = false;
+        render();
+      });
+    }
+    var known = document.getElementById('nameKnownBtn');
+    if (known && item) {
+      known.addEventListener('click', function () {
+        markNameLearned(item.n);
+        var next = nextUnlearnedName(item.n);
+        state.nameCardN = next ? next.n : null;
+        state.nameCardFlipped = false;
+        render();
+      });
+    }
   }
 
   // MARK: - Azkar screen
