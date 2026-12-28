@@ -2565,3 +2565,122 @@ a.icon-btn {
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+/* Правовые документы и подвал */
+#app.legal-app {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.topbar a.legal-brand {
+  text-decoration: none;
+  color: inherit;
+}
+
+.legal-page {
+  flex: 1;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.legal-page h1 {
+  margin: 4px 0 0;
+  font-size: 25px;
+  line-height: 1.25;
+}
+
+.legal-page h2 {
+  margin: 20px 0 6px;
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--gold);
+}
+
+.legal-page h2:first-child {
+  margin-top: 0;
+}
+
+.legal-page p,
+.legal-page li {
+  color: rgba(244, 241, 234, 0.82);
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+.legal-page p {
+  margin: 8px 0;
+}
+
+.legal-page ul {
+  margin: 8px 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.legal-page a {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.legal-page .about-link {
+  text-decoration: none;
+}
+
+.legal-meta {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.legal-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 16px;
+}
+
+.legal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.legal-inline-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--gold);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.legal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  padding: 12px 16px 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+}
+
+.legal-footer a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.legal-footer a:active {
+  color: var(--gold);
+}

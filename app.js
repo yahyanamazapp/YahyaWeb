@@ -5793,6 +5793,9 @@
           '<ul class="about-bullets">' + aboutChangesHtml + '</ul>' +
         '</details>' +
         '<a class="about-link" style="margin-top:12px" href="https://github.com/yahyanamazapp/YahyaAndroidAPK/releases/latest/download/Yahya.apk" target="_blank" rel="noopener">Скачать версию для Android</a>' +
+        '<a class="about-link" style="margin-top:8px" href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>' +
+        '<a class="about-link" style="margin-top:8px" href="consent.html" target="_blank" rel="noopener">Согласие на обработку персональных данных</a>' +
+        '<button type="button" class="about-link" style="margin-top:8px; width:100%; font: inherit; font-weight: 600; cursor: pointer" data-cookie-settings>Настройки cookie</button>' +
       '</div>' +
       '<a class="bezlikie-card" href="' + BEZLIKIE_URL + '" target="_blank" rel="noopener" style="text-decoration:none">' +
         '<span class="bezlikie-shield">' + ICONS.shield + '</span>' +

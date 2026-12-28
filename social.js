@@ -103,6 +103,12 @@
     { id: 'site', name: 'Сайт', hint: 'https://example.com', icon: ICON.globe }
   ];
 
+  function trackGoal(name, params) {
+    if (window.YahyaAnalytics && typeof window.YahyaAnalytics.goal === 'function') {
+      window.YahyaAnalytics.goal(name, params);
+    }
+  }
+
   var sb = null;
   var session = null;
   var me = null;
@@ -187,9 +193,10 @@
     view: 'setup',
     theme: 'yahya',
     authMode: 'signin',
-    authForm: { email: '', password: '', nick: '', name: '' },
+    authForm: { email: '', password: '', nick: '', name: '', consent: false },
     authBusy: false,
     signupGender: '',
+    justSignedUp: false,
     recoveryMode: false,
     composeText: '',
     composeImages: [],
@@ -545,7 +552,6 @@
       return;
     }
     var nick = val('authNick').trim();
-    var name = val('authName').trim();
     if (!/^[A-Za-z0-9_.]{3,24}$/.test(nick)) {
       showAuthError('Ник: от 3 до 24 символов, латиница, цифры, _ и .');
       return;
@@ -554,14 +560,15 @@
       showAuthError('Пароль должен быть не короче 6 символов');
       return;
     }
-    if (!name) {
-      showAuthError('Введите имя');
-      return;
-    }
     if (!state.signupGender) {
       showAuthError('Выберите пол');
       return;
     }
+    if (!state.authForm.consent) {
+      showAuthError('Подтвердите согласие на обработку персональных данных');
+      return;
+    }
+    var name = String(state.authForm.name || '').trim();
     state.authBusy = true;
     sb.rpc('social_nick_taken', { nick_to_check: nick }).then(function (res) {
       if (res.error) throw res.error;
@@ -573,19 +580,36 @@
       return sb.auth.signUp({
         email: email,
         password: password,
-        options: { data: { nick: nick, name: name, gender: state.signupGender } }
+        options: {
+          data: {
+            nick: nick,
+            name: name,
+            gender: state.signupGender,
+            consent: true,
+            consent_at: new Date().toISOString(),
+            consent_version: '2026-12-28'
+          }
+        }
       });
     }).then(function (res) {
       if (!res) return;
       state.authBusy = false;
       if (res.error) { showAuthError(authErrorText(res.error)); return; }
+      trackGoal('registration', { method: 'email' });
       if (res.data && res.data.session) {
+        state.justSignedUp = true;
         if (!session) startSession(res.data.session);
+        toast('Аккаунт создан — добро пожаловать в Бадр!');
         return;
       }
       state.authMode = 'signin';
+      state.authForm.email = email;
+      state.authForm.password = '';
+      state.authForm.nick = '';
+      state.authForm.name = '';
+      state.authForm.consent = false;
       render();
-      showAuthInfo('Аккаунт создан. Подтвердите почту и войдите.');
+      showAuthInfo('Аккаунт создан! Мы отправили письмо на ' + email + ' — подтвердите почту и войдите.');
     }).catch(function (err) {
       state.authBusy = false;
       var msg = err && err.message ? err.message : 'Нет связи с сервером';
@@ -930,7 +954,7 @@
     session = sess;
     state.ready = false;
     state.view = 'feed';
-    state.authForm = { email: '', password: '', nick: '', name: '' };
+    state.authForm = { email: '', password: '', nick: '', name: '', consent: false };
     render();
     loadMe().then(function (ok) {
       state.ready = true;
@@ -958,6 +982,7 @@
   function resetUserState() {
     stopChatPolling();
     communityHistoryGuard = false;
+    state.justSignedUp = false;
     state.feed = [];
     state.feedBusy = false;
     state.feedLoaded = false;
@@ -1250,7 +1275,7 @@
       state.ready = true;
       state.view = 'auth';
       state.authMode = 'signin';
-      state.authForm = { email: '', password: '', nick: '', name: '' };
+      state.authForm = { email: '', password: '', nick: '', name: '', consent: false };
       render();
     }).catch(function () {
       state.addingAccount = false;
@@ -1402,15 +1427,22 @@
           '<input class="social-input" id="authPassword" type="password" placeholder="Пароль" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" value="' + esc(f.password) + '">';
     if (signup) {
       html += '<input class="social-input" id="authNick" type="text" placeholder="Ник (от 3 символов: латиница, цифры, _ и .)" autocomplete="username" autocapitalize="off" minlength="3" maxlength="24" value="' + esc(f.nick) + '">' +
-        '<input class="social-input" id="authName" type="text" placeholder="Имя" autocomplete="name" maxlength="60" value="' + esc(f.name) + '">' +
         '<p class="eyebrow" style="margin:6px 0 0">Пол</p>' +
         '<div class="segmented social-auth-tabs">' +
           '<button type="button" data-act="pick-gender" data-gender="m" class="' + (state.signupGender === 'm' ? 'active' : '') + '">Мужчина</button>' +
           '<button type="button" data-act="pick-gender" data-gender="f" class="' + (state.signupGender === 'f' ? 'active' : '') + '">Женщина</button>' +
         '</div>' +
-        '<p class="hint" style="padding:0">Пол сохраняется в аккаунте и не меняется — так работают настройки видимости.</p>';
+        '<p class="hint" style="padding:0">Пол сохраняется в аккаунте и не меняется — так работают настройки видимости. Имя можно добавить позже в настройках профиля.</p>' +
+        '<label class="consent-check" for="authConsent">' +
+          '<input type="checkbox" id="authConsent"' + (f.consent ? ' checked' : '') + '>' +
+          '<span>Я даю согласие на обработку персональных данных и принимаю Политику конфиденциальности</span>' +
+        '</label>';
     }
-    html += '<p class="social-error" id="authError" hidden></p>' +
+    html += '<p class="consent-links">' +
+          '<a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>' +
+          '<a href="consent.html" target="_blank" rel="noopener">Согласие на обработку персональных данных</a>' +
+        '</p>' +
+        '<p class="social-error" id="authError" hidden></p>' +
         '<p class="social-info" id="authInfo" hidden></p>' +
         '<button type="button" class="btn gold" data-act="submit-auth" style="width:100%">' + (signup ? 'Зарегистрироваться' : 'Войти') + '</button>';
     if (!signup) {
@@ -2322,6 +2354,7 @@
         return;
       }
       toast('История опубликована');
+      trackGoal('community_story');
       closeSheet();
       state.storiesLoaded = false;
       state.storiesBusy = false;
@@ -3013,6 +3046,13 @@
         '</div>' +
       '</div>';
     var list = '';
+    var welcome = state.justSignedUp
+      ? '<div class="card social-welcome">' +
+          '<p class="eyebrow">Аккаунт создан</p>' +
+          '<p class="card-text">Добро пожаловать в Бадр! Имя и фото можно добавить в настройках профиля.</p>' +
+          '<div class="card-actions"><button type="button" class="btn small" data-act="dismiss-welcome">Понятно</button></div>' +
+        '</div>'
+      : '';
     if (!state.feed.length) {
       list = '<div class="social-empty"><p class="hint">' + (state.feedBusy ? 'Загружаем ленту…' : 'Пока нет записей. Напишите первую!') + '</p></div>';
     } else {
@@ -3021,7 +3061,7 @@
         list += '<button type="button" class="btn more-btn" data-act="load-more"' + (state.feedBusy ? ' disabled' : '') + '>' + (state.feedBusy ? 'Загрузка…' : 'Показать ещё') + '</button>';
       }
     }
-    root.innerHTML = storiesRailHtml() + composer + '<div class="social-list">' + list + '</div>';
+    root.innerHTML = welcome + storiesRailHtml() + composer + '<div class="social-list">' + list + '</div>';
     bindCarousels(root);
     if (!state.storiesLoaded && !state.storiesBusy) loadStories();
     if (pendingPostFocus) {
@@ -3738,6 +3778,9 @@
           (state.followRequests.length ? '<button type="button" class="settings-row" data-act="follow-requests"><span>Заявки на подписку</span><span class="value">' + state.followRequests.length + ' ›</span></button>' : '') +
           '<button type="button" class="settings-row" data-act="accounts"><span>Аккаунты</span><span class="value">' + readAccounts().length + ' ›</span></button>' +
           '<button type="button" class="settings-row" data-act="rules"><span>Правила сообщества</span><span class="value">›</span></button>' +
+          '<a class="settings-row" href="privacy.html" target="_blank" rel="noopener"><span>Политика конфиденциальности</span><span class="value">›</span></a>' +
+          '<a class="settings-row" href="consent.html" target="_blank" rel="noopener"><span>Согласие на обработку данных</span><span class="value">›</span></a>' +
+          '<button type="button" class="settings-row" data-cookie-settings><span>Настройки cookie</span><span class="value">›</span></button>' +
           (blockedCount ? '<button type="button" class="settings-row" data-act="blocked-list"><span>Заблокированные</span><span class="value">' + blockedCount + ' ›</span></button>' : '') +
           '<button type="button" class="settings-row" data-act="logout"><span>Выйти</span><span class="value">›</span></button>' +
         '</div>' +
@@ -4812,6 +4855,8 @@
           eachPost(postId, function (p) { p.likeIds = oldLikes.slice(); });
           render();
           toast('Не удалось поставить отметку');
+        } else {
+          trackGoal('community_like');
         }
       }).catch(function () {});
     }
@@ -4952,6 +4997,7 @@
       .single()
       .then(function (res) {
         if (res.error) { toast('Не удалось отправить комментарий'); return; }
+        trackGoal('community_comment');
         var row = res.data;
         var parsed = parseCommentText(row.text);
         state.comments[postId] = (state.comments[postId] || []).concat([{
@@ -6359,6 +6405,7 @@
           toast('Не удалось отправить');
           return;
         }
+        trackGoal('community_message');
         if (state.view !== 'group' || state.activeGroupId !== gid) return;
         if (input) input.value = '';
         clearChatDraft(true, gid);
@@ -7474,6 +7521,7 @@
       state.composeVideo = null;
       state.composePoll = null;
       toast('Опубликовано');
+      trackGoal('community_post');
       state.profilePostsLoaded = false;
       loadFeed(true);
     }).catch(function () {
@@ -7623,6 +7671,7 @@
           return;
         }
         toast(isPrivate ? 'Заявка отправлена — записи откроются после подтверждения' : 'Вы подписались');
+        trackGoal('community_follow');
         if (state.view === 'user' && state.userId === userId) {
           state.userPostsLoaded = false;
           state.userPosts = [];
@@ -9482,6 +9531,7 @@
         return;
       }
       if (!res || !res.data) return;
+      trackGoal('community_message');
       if (isGroup) {
         if (state.view !== 'group' || state.activeGroupId !== convId) return;
         if (reply) clearChatReply(reply);
@@ -10839,6 +10889,7 @@
           toast(/row-level security/i.test(msg) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить');
           return;
         }
+        trackGoal('community_message');
         if (state.activeChatId !== convId) return;
         if (input) input.value = '';
         clearChatDraft(false, convId);
@@ -10934,6 +10985,7 @@
         toast(/row-level security/i.test(msg) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить фото');
         return;
       }
+      trackGoal('community_message');
       if (savedReply) clearChatReply(savedReply);
       if (draft.group) {
         if (state.view === 'group' && state.activeGroupId === draft.id && res.data) {
@@ -12253,6 +12305,7 @@
       return;
     }
     if (act === 'publish') { publishPost(); return; }
+    if (act === 'dismiss-welcome') { state.justSignedUp = false; render(); return; }
     if (act === 'load-more') { loadFeed(false); return; }
     if (act === 'like') { toggleLike(id); return; }
     if (act === 'repost') { toggleRepost(id); return; }
@@ -12501,7 +12554,6 @@
     if (t.id === 'authEmail') { state.authForm.email = t.value; return; }
     if (t.id === 'authPassword') { state.authForm.password = t.value; return; }
     if (t.id === 'authNick') { state.authForm.nick = t.value; return; }
-    if (t.id === 'authName') { state.authForm.name = t.value; return; }
     if (t.id === 'composeText') {
       state.composeText = t.value;
       if (!maybeShowHashtags(t)) maybeShowMentions(t);
@@ -12663,6 +12715,10 @@
     document.addEventListener('click', onClick);
     document.addEventListener('click', onPostDoubleTap);
     document.addEventListener('input', onInput);
+    document.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (t && t.id === 'authConsent') state.authForm.consent = !!t.checked;
+    });
     document.addEventListener('search', function (ev) {
       var t = ev.target;
       if (t && t.id === 'chatsSearch' && !String(t.value || '').trim()) onInput(ev);

@@ -1,8 +1,10 @@
-var CACHE_NAME = 'yahya-web-v98';
+var CACHE_NAME = 'yahya-web-v99';
 var PRECACHE = [
   './',
   './index.html',
   './social.html',
+  './privacy.html',
+  './consent.html',
   './announcement-card.html',
   './announce.html',
   './announce.css',
@@ -11,9 +13,11 @@ var PRECACHE = [
   './reel.js',
   './styles.css',
   './social.css',
+  './analytics.js',
   './app.js',
   './social.js',
   './data/social-config.js',
+  './data/analytics-config.js',
   './vendor/mp4-muxer.js',
   './vendor/supabase.js',
   './vendor/qrcode.js',
@@ -66,6 +70,8 @@ self.addEventListener('fetch', function (event) {
     var isSocial = url.pathname.indexOf('social') !== -1;
     var fallback = isSocial ? './social.html' : './index.html';
     if (!isSocial && url.pathname.indexOf('announce.html') !== -1) fallback = './announce.html';
+    if (!isSocial && url.pathname.indexOf('privacy') !== -1) fallback = './privacy.html';
+    if (!isSocial && url.pathname.indexOf('consent') !== -1) fallback = './consent.html';
     event.respondWith(
       fetch(request, { cache: 'no-store' }).then(function (response) {
         var copy = response.clone();
