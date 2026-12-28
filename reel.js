@@ -614,10 +614,17 @@
         return;
       }
       var hasAudio = !!audio;
+      var SS = 2;
+      var renderCanvas = document.createElement('canvas');
+      renderCanvas.width = W * SS;
+      renderCanvas.height = H * SS;
+      var renderCtx = renderCanvas.getContext('2d');
       var canvas = document.createElement('canvas');
       canvas.width = W;
       canvas.height = H;
       var ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       var target = new window.Mp4Muxer.ArrayBufferTarget();
       var muxerOptions = {
         target: target,
@@ -665,7 +672,7 @@
           codec: 'avc1.640028',
           width: W,
           height: H,
-          bitrate: 10000000,
+          bitrate: 20000000,
           framerate: FPS,
           latencyMode: 'quality',
           avc: { format: 'avc' }
@@ -717,7 +724,8 @@
 
           for (var i = 0; i < frameCount; i++) {
             if (failure) throw failure;
-            drawFrame(ctx, i / FPS, 1);
+            drawFrame(renderCtx, i / FPS, SS);
+            ctx.drawImage(renderCanvas, 0, 0, W, H);
             var frame = new VideoFrame(canvas, {
               timestamp: Math.round(i * 1000000 / FPS),
               duration: Math.round(1000000 / FPS)
