@@ -215,6 +215,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor"/></svg>',
     stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>',
     repeat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-8-8c2.24 0 4.38.89 5.99 2.44L20 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    sleep: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     story: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v6m0 0-2.2-2.2M12 14.5l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10.4 5-3.2v9.6l-5-3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
@@ -3910,6 +3911,7 @@
   var quranTextPromise = null;
   var QURAN_AUDIO_CACHE = 'yahya-quran-audio-v1';
   var quranAudioState = { active: false, surah: 0, ayah: 0, el: null, repeat: false, objectUrl: '', token: 0 };
+  var quranSleepState = { endsAt: 0, endTimer: 0, tickTimer: 0, fadeInterval: 0, fading: false, fadeStep: 0, fadeSteps: 25, fadeStartVol: 1 };
   var quranDownloadJob = null;
   var quranDownloaded = {};
   var quranScrollHandler = null;
@@ -4191,6 +4193,149 @@
     });
   }
 
+  function formatQuranSleepRemaining(ms) {
+    var total = Math.max(0, Math.ceil(ms / 1000));
+    var mins = Math.floor(total / 60);
+    var secs = total % 60;
+    return mins + ':' + (secs < 10 ? '0' : '') + secs;
+  }
+
+  function updateQuranSleepButton() {
+    var btn = document.getElementById('quranSleepBtn');
+    if (!btn) return;
+    var label = btn.querySelector('span');
+    var active = quranSleepState.endsAt > 0 || quranSleepState.fading;
+    btn.classList.toggle('active', active);
+    if (quranSleepState.endsAt > 0) {
+      var text = formatQuranSleepRemaining(quranSleepState.endsAt - Date.now());
+      if (label) label.textContent = text;
+      btn.setAttribute('aria-label', 'Таймер сна: осталось ' + text);
+    } else if (quranSleepState.fading) {
+      if (label) label.textContent = '0:00';
+      btn.setAttribute('aria-label', 'Таймер сна: осталось 0:00');
+    } else {
+      if (label) label.textContent = 'Таймер сна';
+      btn.setAttribute('aria-label', 'Таймер сна');
+    }
+  }
+
+  function clearQuranSleepFade() {
+    if (quranSleepState.fadeInterval) {
+      clearInterval(quranSleepState.fadeInterval);
+      quranSleepState.fadeInterval = 0;
+    }
+    quranSleepState.fading = false;
+    quranSleepState.fadeStep = 0;
+  }
+
+  function cancelQuranSleepTimer() {
+    if (quranSleepState.endTimer) {
+      clearTimeout(quranSleepState.endTimer);
+      quranSleepState.endTimer = 0;
+    }
+    if (quranSleepState.tickTimer) {
+      clearInterval(quranSleepState.tickTimer);
+      quranSleepState.tickTimer = 0;
+    }
+    quranSleepState.endsAt = 0;
+    clearQuranSleepFade();
+    updateQuranSleepButton();
+  }
+
+  function fadeOutQuranAudio() {
+    clearQuranSleepFade();
+    if (!quranAudioState.active) {
+      stopQuranAudio();
+      return;
+    }
+    quranSleepState.fading = true;
+    quranSleepState.fadeStep = 0;
+    quranSleepState.fadeSteps = 25;
+    var startVol = 1;
+    if (quranAudioState.el) {
+      try {
+        if (typeof quranAudioState.el.volume === 'number' && quranAudioState.el.volume > 0) startVol = quranAudioState.el.volume;
+      } catch (e) {}
+    }
+    quranSleepState.fadeStartVol = startVol;
+    updateQuranSleepButton();
+    quranSleepState.fadeInterval = setInterval(function () {
+      quranSleepState.fadeStep += 1;
+      var vol = quranSleepState.fadeStartVol * (1 - quranSleepState.fadeStep / quranSleepState.fadeSteps);
+      if (vol < 0) vol = 0;
+      var el = quranAudioState.el;
+      if (el) {
+        try { el.volume = vol; } catch (e) {}
+      }
+      if (quranSleepState.fadeStep >= quranSleepState.fadeSteps) {
+        clearQuranSleepFade();
+        stopQuranAudio();
+      }
+    }, 100);
+  }
+
+  function expireQuranSleepTimer() {
+    quranSleepState.endTimer = 0;
+    if (quranSleepState.tickTimer) {
+      clearInterval(quranSleepState.tickTimer);
+      quranSleepState.tickTimer = 0;
+    }
+    quranSleepState.endsAt = 0;
+    if (quranAudioState.active) {
+      fadeOutQuranAudio();
+    } else {
+      stopQuranAudio();
+    }
+  }
+
+  function setQuranSleepTimer(minutes) {
+    cancelQuranSleepTimer();
+    if (!(minutes > 0)) return;
+    var ms = minutes * 60000;
+    quranSleepState.endsAt = Date.now() + ms;
+    quranSleepState.endTimer = setTimeout(expireQuranSleepTimer, ms);
+    quranSleepState.tickTimer = setInterval(updateQuranSleepButton, 1000);
+    updateQuranSleepButton();
+  }
+
+  function closeQuranSleepSheet() {
+    var sheet = document.getElementById('quranSleepSheet');
+    if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+  }
+
+  function openQuranSleepSheet() {
+    closeQuranSleepSheet();
+    var backdrop = document.createElement('div');
+    backdrop.className = 'sheet-backdrop';
+    backdrop.id = 'quranSleepSheet';
+    backdrop.innerHTML =
+      '<div class="sheet" role="dialog" aria-modal="true" aria-label="Таймер сна">' +
+        '<div class="sheet-head"><h2>Таймер сна</h2>' +
+          '<button type="button" class="icon-btn" id="closeQuranSleepSheet" aria-label="Закрыть">✕</button>' +
+        '</div>' +
+        '<div class="sheet-body">' +
+          '<button type="button" class="btn" style="width:100%" data-quran-sleep="5">5 минут</button>' +
+          '<button type="button" class="btn" style="width:100%" data-quran-sleep="15">15 минут</button>' +
+          '<button type="button" class="btn" style="width:100%" data-quran-sleep="30">30 минут</button>' +
+          '<button type="button" class="btn" style="width:100%" data-quran-sleep="0">Отключить</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener('click', function (event) {
+      if (event.target === backdrop) closeQuranSleepSheet();
+    });
+    var closeBtn = document.getElementById('closeQuranSleepSheet');
+    if (closeBtn) closeBtn.addEventListener('click', closeQuranSleepSheet);
+    var options = backdrop.querySelectorAll('[data-quran-sleep]');
+    for (var i = 0; i < options.length; i++) {
+      options[i].addEventListener('click', function (event) {
+        var minutes = Number(event.currentTarget.getAttribute('data-quran-sleep'));
+        closeQuranSleepSheet();
+        setQuranSleepTimer(minutes);
+      });
+    }
+  }
+
   function fetchQuranJson(path) {
     return fetch(path).then(function (res) {
       if (!res.ok) throw new Error('bad status');
@@ -4357,8 +4502,9 @@
     }
   }
 
-  function stopQuranAudio() {
+  function stopQuranAudio(keepSleepTimer) {
     quranAudioState.token += 1;
+    clearQuranSleepFade();
     if (quranAudioState.el) {
       try { quranAudioState.el.pause(); } catch (e) {}
       quranAudioState.el.onended = null;
@@ -4373,9 +4519,11 @@
     quranAudioState.surah = 0;
     quranAudioState.ayah = 0;
     quranAudioState.repeat = false;
+    if (!keepSleepTimer) cancelQuranSleepTimer();
     var cards = document.querySelectorAll('#quranAyahList .quran-ayah.playing');
     for (var i = 0; i < cards.length; i++) cards[i].classList.remove('playing');
     updateQuranAudioButtons();
+    updateQuranSleepButton();
   }
 
   function startQuranAyahAudio(surah, ayah, autoNext, chapter, source, token) {
@@ -4385,6 +4533,10 @@
     }
     if (source.blob) quranAudioState.objectUrl = source.url;
     var audio = new Audio(source.url);
+    if (quranSleepState.fading && quranSleepState.fadeInterval) {
+      var fadeVol = quranSleepState.fadeStartVol * (1 - quranSleepState.fadeStep / quranSleepState.fadeSteps);
+      try { audio.volume = Math.max(0, fadeVol); } catch (e) {}
+    }
     audio.loop = !!quranAudioState.repeat;
     quranAudioState.el = audio;
     audio.onended = function () {
@@ -4437,7 +4589,7 @@
     }
     stopAudio();
     stopNameQueue();
-    stopQuranAudio();
+    stopQuranAudio(true);
     playQuranAyah(surah, ayah, false);
   }
 
@@ -4454,7 +4606,7 @@
     }
     stopAudio();
     stopNameQueue();
-    stopQuranAudio();
+    stopQuranAudio(true);
     quranAudioState.repeat = true;
     playQuranAyah(surah, ayah, false);
   }
@@ -4466,7 +4618,7 @@
     }
     stopAudio();
     stopNameQueue();
-    stopQuranAudio();
+    stopQuranAudio(true);
     playQuranAyah(surah, 1, true);
   }
 
@@ -5337,6 +5489,7 @@
       '</section>' +
       '<div class="quran-toolbar">' +
         '<button type="button" class="btn gold quran-toolbar-listen" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
+        '<button type="button" class="btn quran-sleep-btn" id="quranSleepBtn" aria-label="Таймер сна">' + ICONS.sleep + '<span>Таймер сна</span></button>' +
         '<div class="quran-stepper">' +
           '<button type="button" class="quran-step-btn" id="quranFontDown" aria-label="Уменьшить арабский текст">A−</button>' +
           '<span id="quranFontValue">' + fontSize + '</span>' +
@@ -5375,6 +5528,12 @@
     if (listenSurah) {
       listenSurah.addEventListener('click', function () {
         toggleQuranSurahAudio(n);
+      });
+    }
+    var sleepBtn = document.getElementById('quranSleepBtn');
+    if (sleepBtn) {
+      sleepBtn.addEventListener('click', function () {
+        openQuranSleepSheet();
       });
     }
     var videoBtn = document.getElementById('quranVideoBtn');
@@ -5493,6 +5652,7 @@
     }
     bindQuranScrollTracking(n);
     updateQuranAudioButtons();
+    updateQuranSleepButton();
     refreshQuranDownloadState(n, chapter.count);
     if (quranAudioState.active && quranAudioState.surah === n) {
       highlightQuranAyah(n, quranAudioState.ayah, false);
