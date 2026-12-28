@@ -351,6 +351,7 @@
     quranFontSize: storeGet('quranFontSize', 30),
     quranReciter: storeGet('quranReciter', 'Alafasy_128kbps'),
     quranLastRead: storeGet('quranLastRead', null),
+    quranReadingPlan: normalizeQuranReadingPlan(storeGet('quranReadingPlan', null)),
     tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -2106,6 +2107,7 @@
     else if (state.tab === 'help') renderHelp(view);
     else if (state.tab === 'azkar') renderAzkar(view);
     else if (state.tab === 'quran') renderQuran(view);
+    else if (state.tab === 'quranplan') renderQuranPlan(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -3997,6 +3999,99 @@
     return null;
   }
 
+  function defaultQuranReadingPlan() {
+    return { surah: 1, perDay: 5, day: 1, completed: [] };
+  }
+
+  function normalizeQuranReadingPlan(value) {
+    var plan = defaultQuranReadingPlan();
+    if (value && typeof value === 'object') {
+      var surah = Number(value.surah);
+      if (surah >= 1 && surah <= 114) plan.surah = Math.floor(surah);
+      var perDay = Number(value.perDay);
+      if (perDay === 5 || perDay === 10 || perDay === 20) plan.perDay = perDay;
+      var day = Number(value.day);
+      if (day >= 1) plan.day = Math.floor(day);
+      if (Array.isArray(value.completed)) {
+        var list = [];
+        for (var i = 0; i < value.completed.length; i++) {
+          var d = Math.floor(Number(value.completed[i]));
+          if (d >= 1 && list.indexOf(d) === -1) list.push(d);
+        }
+        list.sort(function (a, b) { return a - b; });
+        plan.completed = list;
+      }
+    }
+    return plan;
+  }
+
+  function saveQuranReadingPlan() {
+    storeSet('quranReadingPlan', state.quranReadingPlan);
+  }
+
+  function quranPlanDayWord(num) {
+    var n = Math.abs(Number(num) || 0);
+    var mod100 = n % 100;
+    var mod10 = n % 10;
+    if (mod100 > 10 && mod100 < 20) return 'дней';
+    if (mod10 === 1) return 'день';
+    if (mod10 >= 2 && mod10 <= 4) return 'дня';
+    return 'дней';
+  }
+
+  function quranPlanTotalDays(meta, perDay) {
+    var ayahs = Number(meta && meta.ayahs) || 0;
+    if (!(ayahs > 0) || !(perDay > 0)) return 0;
+    return Math.ceil(ayahs / perDay);
+  }
+
+  function quranPlanRange(meta, perDay, day) {
+    var total = Number(meta && meta.ayahs) || 0;
+    var from = (day - 1) * perDay + 1;
+    var to = Math.min(day * perDay, total);
+    return { from: from, to: to };
+  }
+
+  function quranPlanRangeLabel(range) {
+    if (!range || !(range.from > 0)) return '';
+    return range.from === range.to ? ('Аят ' + range.from) : ('Аяты ' + range.from + '–' + range.to);
+  }
+
+  function syncQuranReadingPlan(meta) {
+    var plan = state.quranReadingPlan;
+    var totalDays = quranPlanTotalDays(meta, plan.perDay);
+    var changed = false;
+    if (Number(plan.surah) !== Number(meta.n)) {
+      plan.surah = Number(meta.n);
+      changed = true;
+    }
+    var clean = [];
+    for (var i = 0; i < plan.completed.length; i++) {
+      var d = Number(plan.completed[i]);
+      if (d >= 1 && d <= totalDays && clean.indexOf(d) === -1) clean.push(d);
+      else changed = true;
+    }
+    clean.sort(function (a, b) { return a - b; });
+    if (clean.length !== plan.completed.length) changed = true;
+    plan.completed = clean;
+    if (!(plan.day >= 1 && plan.day <= totalDays)) {
+      plan.day = 1;
+      changed = true;
+    }
+    if (plan.completed.indexOf(plan.day) !== -1) {
+      var next = 0;
+      for (var day = 1; day <= totalDays; day++) {
+        if (plan.completed.indexOf(day) === -1) { next = day; break; }
+      }
+      if (next && next !== plan.day) {
+        plan.day = next;
+        changed = true;
+      }
+    }
+    if (changed) saveQuranReadingPlan();
+    return totalDays;
+  }
+
   function quranAudioUrl(surah, ayah, reciterId) {
     return 'https://everyayah.com/data/' + (reciterId || currentQuranReciter()) + '/' + pad3(surah) + pad3(ayah) + '.mp3';
   }
@@ -4704,6 +4799,7 @@
         '<h1>Коран</h1>' +
       '</div>' +
       continueHtml +
+      '<button type="button" class="btn quran-plan-open" id="quranPlanBtn"><span>План чтения</span></button>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
       '<p class="hint quran-source-note">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>';
@@ -4719,6 +4815,13 @@
     if (continueBtn && last) {
       continueBtn.addEventListener('click', function () {
         openQuranSurah(last.surah, last.ayah);
+      });
+    }
+    var planBtn = document.getElementById('quranPlanBtn');
+    if (planBtn) {
+      planBtn.addEventListener('click', function () {
+        state.tab = 'quranplan';
+        render();
       });
     }
     var search = document.getElementById('quranSearch');
@@ -4796,6 +4899,182 @@
     state.quranSurah = n;
     state.quranAyah = ayah ? Number(ayah) : null;
     render();
+  }
+
+  function renderQuranPlan(root) {
+    var plan = state.quranReadingPlan;
+    if (!state.quranSurahs.length) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranPlanBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>План чтения Корана</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranPlanLoading">Загрузка плана…</div>';
+      var loadingBack = document.getElementById('quranPlanBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      loadQuranIndex().then(function () {
+        if (state.tab === 'quranplan') render();
+      }).catch(function () {
+        if (state.tab !== 'quranplan') return;
+        var loading = document.getElementById('quranPlanLoading');
+        if (!loading) return;
+        loading.innerHTML = 'Не удалось загрузить список сур. Проверьте интернет.<br><br>' +
+          '<button type="button" class="btn small gold" id="quranPlanRetryBtn">Повторить</button>';
+        var retry = document.getElementById('quranPlanRetryBtn');
+        if (retry) {
+          retry.addEventListener('click', function () {
+            quranIndexPromise = null;
+            state.quranIndexError = false;
+            render();
+          });
+        }
+      });
+      return;
+    }
+    var meta = findQuranSurahMeta(plan.surah);
+    if (!meta) {
+      meta = state.quranSurahs[0];
+      plan = { surah: Number(meta.n), perDay: plan.perDay, day: 1, completed: [] };
+      state.quranReadingPlan = plan;
+      saveQuranReadingPlan();
+    }
+    var totalDays = syncQuranReadingPlan(meta);
+    if (!(totalDays > 0)) return;
+    var doneCount = plan.completed.length;
+    var percent = Math.min(100, Math.round(doneCount * 100 / totalDays));
+    var complete = doneCount >= totalDays;
+    var currentDay = plan.day;
+    var currentRange = quranPlanRange(meta, plan.perDay, currentDay);
+    var currentRangeText = quranPlanRangeLabel(currentRange);
+    var surahOptions = '';
+    for (var i = 0; i < state.quranSurahs.length; i++) {
+      var surah = state.quranSurahs[i];
+      if (!surah || !surah.n) continue;
+      surahOptions += '<option value="' + esc(surah.n) + '"' + (Number(surah.n) === Number(plan.surah) ? ' selected' : '') + '>' +
+        esc(surah.n + '. ' + surah.name + ' · ' + ayahCountLabel(surah.ayahs)) + '</option>';
+    }
+    var daysHtml = '';
+    for (var d = 1; d <= totalDays; d++) {
+      var dayRange = quranPlanRange(meta, plan.perDay, d);
+      var isDone = plan.completed.indexOf(d) !== -1;
+      var isCurrent = d === currentDay && !complete;
+      daysHtml +=
+        '<div class="quran-plan-day' + (isDone ? ' done' : '') + (isCurrent ? ' current' : '') + '">' +
+          '<span class="quran-plan-day-num">День ' + d + '</span>' +
+          '<span class="quran-plan-day-range">' + esc(quranPlanRangeLabel(dayRange)) + '</span>' +
+          '<span class="quran-plan-day-mark" aria-label="' + (isDone ? 'Выполнено' : 'Не выполнено') + '">' + (isDone ? '✓' : '') + '</span>' +
+        '</div>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranPlanBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>План чтения Корана</h1>' +
+      '</div>' +
+      '<div class="card quran-plan-settings">' +
+        '<p class="eyebrow">Настройка плана</p>' +
+        '<label class="quran-plan-label" for="quranPlanSurah">Сура</label>' +
+        '<select id="quranPlanSurah" class="quran-select quran-plan-select">' + surahOptions + '</select>' +
+        '<p class="quran-plan-label" style="margin-top:12px">Аятов в день</p>' +
+        '<div class="segmented quran-plan-perday">' +
+          '<button type="button" data-quran-plan-per="5" class="' + (plan.perDay === 5 ? 'active' : '') + '">5</button>' +
+          '<button type="button" data-quran-plan-per="10" class="' + (plan.perDay === 10 ? 'active' : '') + '">10</button>' +
+          '<button type="button" data-quran-plan-per="20" class="' + (plan.perDay === 20 ? 'active' : '') + '">20</button>' +
+        '</div>' +
+        '<p class="hint" style="padding:10px 0 0">' + esc(meta.name) + ' · ' + esc(ayahCountLabel(meta.ayahs)) + ' · ' + esc(totalDays) + ' ' + esc(quranPlanDayWord(totalDays)) + '</p>' +
+        '<p class="hint" style="padding:4px 0 0">При смене суры или нормы прогресс начнётся заново.</p>' +
+      '</div>' +
+      '<div class="card quran-plan-today">' +
+        '<p class="eyebrow">Сегодня</p>' +
+        '<p class="quran-plan-today-title">День ' + esc(currentDay) + ' из ' + esc(totalDays) + ' · ' + esc(meta.name) + '</p>' +
+        '<p class="quran-plan-range">' + esc(currentRangeText) + '</p>' +
+        '<div class="card-actions">' +
+          '<button type="button" class="btn gold" id="quranPlanReadBtn">Читать</button>' +
+          '<button type="button" class="btn quran-plan-done-btn" id="quranPlanDoneBtn"' + (complete ? ' disabled' : '') + '>Отметить выполненным</button>' +
+        '</div>' +
+        '<div class="quran-plan-track"><div class="quran-plan-fill" style="width:' + percent + '%"></div></div>' +
+        '<p class="quran-plan-progress-text">' + (complete ? 'План выполнен · ' : '') + 'Пройдено дней: ' + esc(doneCount) + ' из ' + esc(totalDays) + '</p>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="eyebrow">Дни плана</p>' +
+        '<div class="quran-plan-days">' + daysHtml + '</div>' +
+      '</div>';
+
+    var back = document.getElementById('quranPlanBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    var surahSelect = document.getElementById('quranPlanSurah');
+    if (surahSelect) {
+      surahSelect.addEventListener('change', function (event) {
+        var value = Number(event.target.value);
+        if (!(value >= 1 && value <= 114)) return;
+        if (Number(state.quranReadingPlan.surah) === value) return;
+        state.quranReadingPlan = { surah: value, perDay: state.quranReadingPlan.perDay, day: 1, completed: [] };
+        saveQuranReadingPlan();
+        render();
+      });
+    }
+    var perButtons = root.querySelectorAll('[data-quran-plan-per]');
+    for (var p = 0; p < perButtons.length; p++) {
+      perButtons[p].addEventListener('click', function (event) {
+        var value = Number(event.currentTarget.getAttribute('data-quran-plan-per'));
+        if (value !== 5 && value !== 10 && value !== 20) return;
+        if (Number(state.quranReadingPlan.perDay) === value) return;
+        state.quranReadingPlan = { surah: state.quranReadingPlan.surah, perDay: value, day: 1, completed: [] };
+        saveQuranReadingPlan();
+        render();
+      });
+    }
+    var readBtn = document.getElementById('quranPlanReadBtn');
+    if (readBtn) {
+      readBtn.addEventListener('click', function () {
+        var planNow = state.quranReadingPlan;
+        var metaNow = findQuranSurahMeta(planNow.surah);
+        if (!metaNow) return;
+        var range = quranPlanRange(metaNow, planNow.perDay, planNow.day);
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        openQuranSurah(planNow.surah, range.from);
+      });
+    }
+    var doneBtn = document.getElementById('quranPlanDoneBtn');
+    if (doneBtn) {
+      doneBtn.addEventListener('click', function () {
+        var planNow = state.quranReadingPlan;
+        var metaNow = findQuranSurahMeta(planNow.surah);
+        if (!metaNow) return;
+        var total = quranPlanTotalDays(metaNow, planNow.perDay);
+        if (!(total > 0)) return;
+        if (planNow.completed.indexOf(planNow.day) === -1) {
+          planNow.completed.push(planNow.day);
+          planNow.completed.sort(function (a, b) { return a - b; });
+        }
+        var next = 0;
+        for (var day = 1; day <= total; day++) {
+          if (planNow.completed.indexOf(day) === -1) { next = day; break; }
+        }
+        if (next) planNow.day = next;
+        saveQuranReadingPlan();
+        render();
+      });
+    }
   }
 
   // MARK: - Quran video
