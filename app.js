@@ -328,6 +328,15 @@
     searchQuery: '',
     searchResults: [],
     searchPrevTab: 'settings',
+    quranSurahs: [],
+    quranData: null,
+    quranIndexError: false,
+    quranQuery: '',
+    quranSurah: null,
+    quranAyah: null,
+    quranFontSize: storeGet('quranFontSize', 30),
+    quranReciter: storeGet('quranReciter', 'Alafasy_128kbps'),
+    quranLastRead: storeGet('quranLastRead', null),
     tasbih: storeGet('tasbih', { count: 0, target: 33 }),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -1998,6 +2007,10 @@
     var view = document.getElementById('view');
     if (!view) return;
     if (state.tab !== 'names') stopNameQueue();
+    if (state.tab !== 'quran') {
+      stopQuranAudio();
+      clearQuranScrollTracking();
+    }
     if (state.tab === 'settings') renderSettings(view);
     else if (state.tab === 'search') renderSearch(view);
     else if (state.tab === 'favorites') renderFavorites(view);
@@ -3443,21 +3456,407 @@
 
   // MARK: - Quran screen
 
+  var QURAN_RECITERS = [
+    { id: 'Alafasy_128kbps', name: 'Мишари Рашид аль-Афаси' },
+    { id: 'Abdul_Basit_Murattal_64kbps', name: 'Абдул-Басит Абдус-Самад' },
+    { id: 'Husary_128kbps', name: 'Махмуд Халиль аль-Хусари' },
+    { id: 'Minshawy_Murattal_128kbps', name: 'Мухаммад Сиддик аль-Миншави' },
+    { id: 'Abdurrahmaan_As-Sudais_64kbps', name: 'Абдуррахман ас-Судейс' },
+    { id: 'Saood_ash-Shuraym_128kbps', name: 'Сауд аш-Шурайм' }
+  ];
+
+  var QURAN_BASMALA = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
+
+  var QURAN_TRANSLIT_MAP = {
+    'kh': 'х', 'gh': 'г', 'sh': 'ш', 'ch': 'ч', 'th': 'с', 'dh': 'з', 'zh': 'ж', 'wh': 'в', 'ts': 'ц',
+    'aa': 'а', 'ee': 'и', 'oo': 'у', 'ii': 'и', 'ay': 'ай', 'aw': 'ау',
+    'a': 'а', 'b': 'б', 'c': 'к', 'd': 'д', 'e': 'и', 'f': 'ф', 'g': 'г', 'h': 'х', 'i': 'и',
+    'j': 'дж', 'k': 'к', 'l': 'л', 'm': 'м', 'n': 'н', 'o': 'о', 'p': 'п', 'q': 'к', 'r': 'р',
+    's': 'с', 't': 'т', 'u': 'у', 'v': 'в', 'w': 'в', 'x': 'кс', 'y': 'й', 'z': 'з',
+    '`': '‘', "'": "'"
+  };
+
+  var quranIndexPromise = null;
+  var quranTextPromise = null;
+  var quranAudioState = { active: false, surah: 0, ayah: 0, el: null };
+  var quranScrollHandler = null;
+  var quranScrollTimer = 0;
+
+  function quranCyrillic(text) {
+    var input = String(text || '');
+    var out = '';
+    var i = 0;
+    while (i < input.length) {
+      var pair = input.substr(i, 2).toLowerCase();
+      var key = '';
+      if (pair.length === 2 && QURAN_TRANSLIT_MAP[pair]) key = pair;
+      else {
+        var single = input.charAt(i).toLowerCase();
+        if (QURAN_TRANSLIT_MAP[single]) key = single;
+      }
+      if (!key) {
+        out += input.charAt(i);
+        i += 1;
+        continue;
+      }
+      var value = QURAN_TRANSLIT_MAP[key];
+      if (/[A-Z]/.test(input.charAt(i))) {
+        value = value.charAt(0).toUpperCase() + value.slice(1);
+      }
+      out += value;
+      i += key.length;
+    }
+    return out;
+  }
+
+  function getQuranLastRead() {
+    var value = state.quranLastRead;
+    if (!value || typeof value !== 'object') return null;
+    var surah = Number(value.surah);
+    var ayah = Number(value.ayah);
+    if (!(surah >= 1 && surah <= 114)) return null;
+    if (!(ayah >= 1 && ayah <= 286)) ayah = 1;
+    return { surah: Math.floor(surah), ayah: Math.floor(ayah) };
+  }
+
+  function saveQuranLastRead(surah, ayah) {
+    surah = Number(surah);
+    ayah = Math.floor(Number(ayah));
+    if (!(surah >= 1 && surah <= 114) || !(ayah >= 1)) return;
+    var current = getQuranLastRead();
+    if (current && current.surah === surah && current.ayah === ayah) return;
+    state.quranLastRead = { surah: surah, ayah: ayah };
+    storeSet('quranLastRead', state.quranLastRead);
+  }
+
+  function ayahCountLabel(count) {
+    var num = Math.abs(Number(count) || 0);
+    var mod100 = num % 100;
+    var mod10 = num % 10;
+    if (mod100 > 10 && mod100 < 20) return num + ' аятов';
+    if (mod10 === 1) return num + ' аят';
+    if (mod10 >= 2 && mod10 <= 4) return num + ' аята';
+    return num + ' аятов';
+  }
+
+  function currentQuranReciter() {
+    for (var i = 0; i < QURAN_RECITERS.length; i++) {
+      if (QURAN_RECITERS[i].id === state.quranReciter) return state.quranReciter;
+    }
+    return QURAN_RECITERS[0].id;
+  }
+
+  function currentQuranFontSize() {
+    var size = Number(state.quranFontSize);
+    if (!isFinite(size)) size = 30;
+    if (size < 22) size = 22;
+    if (size > 44) size = 44;
+    return Math.round(size);
+  }
+
+  function findQuranSurahMeta(n) {
+    n = Number(n);
+    for (var i = 0; i < state.quranSurahs.length; i++) {
+      if (Number(state.quranSurahs[i].n) === n) return state.quranSurahs[i];
+    }
+    return null;
+  }
+
+  function quranAudioUrl(surah, ayah) {
+    return 'https://everyayah.com/data/' + currentQuranReciter() + '/' + pad3(surah) + pad3(ayah) + '.mp3';
+  }
+
+  function fetchQuranJson(path) {
+    return fetch(path).then(function (res) {
+      if (!res.ok) throw new Error('bad status');
+      return res.json();
+    });
+  }
+
+  function loadQuranIndex() {
+    if (state.quranSurahs && state.quranSurahs.length) return Promise.resolve(state.quranSurahs);
+    if (quranIndexPromise) return quranIndexPromise;
+    state.quranIndexError = false;
+    quranIndexPromise = fetchQuranJson('data/quran/surahs.json').then(function (list) {
+      state.quranSurahs = Array.isArray(list) ? list : [];
+      return state.quranSurahs;
+    }).catch(function (err) {
+      quranIndexPromise = null;
+      state.quranIndexError = true;
+      throw err;
+    });
+    return quranIndexPromise;
+  }
+
+  function loadQuranText() {
+    if (state.quranData) return Promise.resolve(state.quranData);
+    if (quranTextPromise) return quranTextPromise;
+    quranTextPromise = Promise.all([
+      fetchQuranJson('data/quran/uthmani.json'),
+      fetchQuranJson('data/quran/aboadel.json'),
+      fetchQuranJson('data/quran/translit.json')
+    ]).then(function (results) {
+      var uthmani = Array.isArray(results[0]) ? results[0] : [];
+      var translations = Array.isArray(results[1]) ? results[1] : [];
+      var translits = Array.isArray(results[2]) ? results[2] : [];
+      var uthById = {};
+      var trById = {};
+      var tlById = {};
+      var i;
+      for (i = 0; i < uthmani.length; i++) {
+        if (uthmani[i] && uthmani[i].id) uthById[uthmani[i].id] = uthmani[i];
+      }
+      for (i = 0; i < translations.length; i++) {
+        if (translations[i] && translations[i].id) trById[translations[i].id] = translations[i];
+      }
+      for (i = 0; i < translits.length; i++) {
+        if (translits[i] && translits[i].id) tlById[translits[i].id] = translits[i];
+      }
+      var chapters = {};
+      for (var n = 1; n <= 114; n++) {
+        var u = uthById[n];
+        if (!u || !Array.isArray(u.verses)) continue;
+        var t = trById[n] || { verses: [] };
+        var tl = tlById[n] || { verses: [] };
+        var trMap = {};
+        var tlMap = {};
+        var fnMap = {};
+        for (i = 0; i < t.verses.length; i++) {
+          var tv = t.verses[i];
+          if (!tv) continue;
+          trMap[Number(tv.id)] = tv.translation || '';
+          if (tv.footnotes) fnMap[Number(tv.id)] = tv.footnotes;
+        }
+        for (i = 0; i < tl.verses.length; i++) {
+          var lv = tl.verses[i];
+          if (!lv) continue;
+          tlMap[Number(lv.id)] = lv.transliteration || '';
+        }
+        var arabic = [];
+        var cyr = [];
+        var translation = [];
+        var footnotes = [];
+        var hay = [];
+        var count = 0;
+        for (i = 0; i < u.verses.length; i++) {
+          var verse = u.verses[i];
+          if (!verse) continue;
+          var vid = Number(verse.id);
+          if (!(vid >= 1)) continue;
+          var verseText = String(verse.text || '');
+          if (n !== 1 && n !== 9 && vid === 1) {
+            if (verseText.indexOf(QURAN_BASMALA) === 0) {
+              verseText = verseText.slice(QURAN_BASMALA.length).replace(/^\s+/, '');
+            } else if (verseText.indexOf('بِسْمِ') === 0) {
+              var bismEnd = verseText.indexOf('ٱلرَّحِيمِ');
+              if (bismEnd > 0 && bismEnd < 80) {
+                verseText = verseText.slice(bismEnd + 'ٱلرَّحِيمِ'.length).replace(/^\s+/, '');
+              }
+            }
+          }
+          arabic[vid] = verseText;
+          cyr[vid] = quranCyrillic(tlMap[vid] || '');
+          translation[vid] = trMap[vid] || '';
+          footnotes[vid] = fnMap[vid] || '';
+          hay[vid] = norm([translation[vid], cyr[vid], arabic[vid]].join(' '));
+          if (vid > count) count = vid;
+        }
+        chapters[n] = {
+          arabic: arabic,
+          translit: cyr,
+          translation: translation,
+          footnotes: footnotes,
+          hay: hay,
+          count: count
+        };
+      }
+      state.quranData = { chapters: chapters };
+      return state.quranData;
+    }).catch(function (err) {
+      quranTextPromise = null;
+      throw err;
+    });
+    return quranTextPromise;
+  }
+
+  function updateQuranAudioButtons() {
+    var rowButtons = document.querySelectorAll('[data-quran-listen]');
+    for (var i = 0; i < rowButtons.length; i++) {
+      var btn = rowButtons[i];
+      var key = btn.getAttribute('data-quran-listen');
+      var active = quranAudioState.active && key === quranAudioState.surah + ':' + quranAudioState.ayah;
+      var label = btn.querySelector('span');
+      if (label) label.textContent = active ? 'Стоп' : 'Слушать';
+      var icon = btn.querySelector('svg');
+      if (icon) icon.outerHTML = active ? ICONS.stop : ICONS.play;
+      btn.classList.toggle('active', active);
+      var card = btn.parentNode;
+      while (card && card !== document && !(card.classList && card.classList.contains('quran-ayah'))) {
+        card = card.parentNode;
+      }
+      if (card && card.classList && card.classList.contains('quran-ayah')) {
+        card.classList.toggle('playing', active);
+      }
+    }
+    var mainBtn = document.getElementById('quranListenSurahBtn');
+    if (mainBtn) {
+      var mainActive = quranAudioState.active && quranAudioState.surah === Number(state.quranSurah);
+      mainBtn.classList.toggle('active', mainActive);
+      mainBtn.innerHTML = (mainActive ? ICONS.stop : ICONS.play) + '<span>' + (mainActive ? 'Стоп' : 'Слушать суру') + '</span>';
+    }
+  }
+
+  function highlightQuranAyah(surah, ayah, scroll) {
+    var cards = document.querySelectorAll('#quranAyahList .quran-ayah');
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var match = Number(state.quranSurah) === Number(surah) && Number(card.getAttribute('data-quran-ayah')) === Number(ayah);
+      card.classList.toggle('playing', match);
+      if (match && scroll && card.scrollIntoView) {
+        try {
+          card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch (e) {
+          try { card.scrollIntoView(); } catch (e2) {}
+        }
+      }
+    }
+  }
+
+  function stopQuranAudio() {
+    if (quranAudioState.el) {
+      try { quranAudioState.el.pause(); } catch (e) {}
+      quranAudioState.el.onended = null;
+      quranAudioState.el.onerror = null;
+      quranAudioState.el = null;
+    }
+    quranAudioState.active = false;
+    quranAudioState.surah = 0;
+    quranAudioState.ayah = 0;
+    var cards = document.querySelectorAll('#quranAyahList .quran-ayah.playing');
+    for (var i = 0; i < cards.length; i++) cards[i].classList.remove('playing');
+    updateQuranAudioButtons();
+  }
+
+  function playQuranAyah(surah, ayah, autoNext) {
+    var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[surah] : null;
+    if (!chapter || ayah < 1 || ayah > chapter.count) {
+      stopQuranAudio();
+      return;
+    }
+    quranAudioState.active = true;
+    quranAudioState.surah = surah;
+    quranAudioState.ayah = ayah;
+    saveQuranLastRead(surah, ayah);
+    highlightQuranAyah(surah, ayah, true);
+    updateQuranAudioButtons();
+    var audio = new Audio(quranAudioUrl(surah, ayah));
+    quranAudioState.el = audio;
+    audio.onended = function () {
+      if (quranAudioState.el !== audio) return;
+      if (autoNext && ayah < chapter.count) playQuranAyah(surah, ayah + 1, true);
+      else stopQuranAudio();
+    };
+    function failed() {
+      if (quranAudioState.el !== audio) return;
+      stopQuranAudio();
+      toast('Не удалось включить аудио');
+    }
+    audio.onerror = failed;
+    audio.play().catch(failed);
+  }
+
+  function toggleQuranAyahAudio(surah, ayah) {
+    if (quranAudioState.active && quranAudioState.surah === surah && quranAudioState.ayah === ayah) {
+      stopQuranAudio();
+      return;
+    }
+    stopAudio();
+    stopNameQueue();
+    stopQuranAudio();
+    playQuranAyah(surah, ayah, false);
+  }
+
+  function toggleQuranSurahAudio(surah) {
+    if (quranAudioState.active && quranAudioState.surah === surah) {
+      stopQuranAudio();
+      return;
+    }
+    stopAudio();
+    stopNameQueue();
+    stopQuranAudio();
+    playQuranAyah(surah, 1, true);
+  }
+
+  function clearQuranScrollTracking() {
+    if (quranScrollHandler) {
+      window.removeEventListener('scroll', quranScrollHandler);
+      quranScrollHandler = null;
+    }
+    if (quranScrollTimer) {
+      clearTimeout(quranScrollTimer);
+      quranScrollTimer = 0;
+    }
+  }
+
+  function bindQuranScrollTracking(surah) {
+    clearQuranScrollTracking();
+    quranScrollHandler = function () {
+      if (quranScrollTimer) return;
+      quranScrollTimer = setTimeout(function () {
+        quranScrollTimer = 0;
+        if (state.tab !== 'quran' || Number(state.quranSurah) !== Number(surah)) return;
+        var cards = document.querySelectorAll('#quranAyahList .quran-ayah');
+        if (!cards.length) return;
+        var anchor = Math.min(window.innerHeight * 0.35, 240);
+        var best = null;
+        var bestDist = Infinity;
+        for (var i = 0; i < cards.length; i++) {
+          var rect = cards[i].getBoundingClientRect();
+          if (rect.bottom < 0) continue;
+          var dist = Math.abs(rect.top - anchor);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = cards[i];
+          }
+        }
+        if (best) saveQuranLastRead(surah, Number(best.getAttribute('data-quran-ayah')));
+      }, 400);
+    };
+    window.addEventListener('scroll', quranScrollHandler, { passive: true });
+  }
+
+  function setQuranFontSize(delta) {
+    var next = currentQuranFontSize() + Number(delta || 0);
+    if (next < 22) next = 22;
+    if (next > 44) next = 44;
+    state.quranFontSize = next;
+    storeSet('quranFontSize', next);
+    var list = document.getElementById('quranAyahList');
+    if (list) list.style.setProperty('--quran-arabic', next + 'px');
+    var value = document.getElementById('quranFontValue');
+    if (value) value.textContent = next + 'px';
+  }
+
   function renderQuran(root) {
-    var cards = '';
-    for (var i = 0; i < QURAN_AYATS.length; i++) {
-      var ayat = QURAN_AYATS[i];
-      cards +=
-        '<div class="card ayat-card" data-quran-index="' + i + '">' +
-          '<p class="eyebrow">Аят из Корана</p>' +
-          '<p class="ayat-arabic">' + esc(ayat.arabic) + '</p>' +
-          '<p class="ayat-transcription">' + esc(ayat.transcription) + '</p>' +
-          '<p class="ayat-translation">' + esc(ayat.translation) + '</p>' +
-          '<p class="card-source">' + esc(ayat.source) + '</p>' +
-          '<div class="card-actions">' +
-            '<button type="button" class="btn small gold" data-listen="' + esc(ayat.key) + '">' + ICONS.play + '<span>Слушать</span></button>' +
-            '<button type="button" class="btn small" data-quran-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
+    if (state.quranSurah != null) renderQuranSurah(root);
+    else renderQuranList(root);
+  }
+
+  function renderQuranList(root) {
+    clearQuranScrollTracking();
+    var last = getQuranLastRead();
+    var lastMeta = last ? findQuranSurahMeta(last.surah) : null;
+    var needsContinueRefresh = !!(last && !lastMeta);
+    var continueHtml = '';
+    if (last && lastMeta) {
+      continueHtml =
+        '<div class="card quran-continue-card">' +
+          '<div class="quran-continue-text">' +
+            '<p class="eyebrow" style="margin:0 0 2px">Продолжить чтение</p>' +
+            '<p class="quran-continue-title">' + esc(lastMeta.name) + '</p>' +
+            '<p class="hint" style="margin:0">Аят ' + esc(last.ayah) + ' из ' + esc(lastMeta.ayahs) + ' · ' + esc(last.surah + ':' + last.ayah) + '</p>' +
           '</div>' +
+          '<button type="button" class="btn small gold" id="quranContinueBtn">Продолжить</button>' +
         '</div>';
     }
     root.innerHTML =
@@ -3467,10 +3866,13 @@
         '</button>' +
         '<h1>Коран</h1>' +
       '</div>' +
+      continueHtml +
+      '<input id="quranSearch" class="search-input" type="search" placeholder="Поиск по названию или номеру суры" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
+      '<div id="quranSurahList" class="list"></div>' +
       '<div class="card">' +
-        '<p class="card-text muted">Аяты из Корана с арабским текстом, транскрипцией, переводом, озвучкой и карточками для сторис.</p>' +
-      '</div>' +
-      '<div id="quranList" class="list">' + cards + '</div>';
+        '<p class="eyebrow">Источники</p>' +
+        '<p class="card-text muted" style="font-size:12.5px">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>' +
+      '</div>';
 
     var back = document.getElementById('quranBackBtn');
     if (back) {
@@ -3479,16 +3881,300 @@
         render();
       });
     }
-    var list = document.getElementById('quranList');
-    if (!list) return;
-    bindListenButtons(list);
-    var shareButtons = list.querySelectorAll('[data-quran-share]');
-    for (var s = 0; s < shareButtons.length; s++) {
-      shareButtons[s].addEventListener('click', function (event) {
-        var index = Number(event.currentTarget.getAttribute('data-quran-share'));
-        var ayat = QURAN_AYATS[index];
-        if (ayat) shareStory('dua', ayat);
+    var continueBtn = document.getElementById('quranContinueBtn');
+    if (continueBtn && last) {
+      continueBtn.addEventListener('click', function () {
+        openQuranSurah(last.surah, last.ayah);
       });
+    }
+    var search = document.getElementById('quranSearch');
+    if (search) {
+      search.addEventListener('input', function (event) {
+        state.quranQuery = event.target.value;
+        renderQuranListItems();
+      });
+    }
+    renderQuranListItems();
+    loadQuranIndex().then(function () {
+      if (state.tab !== 'quran' || state.quranSurah != null) return;
+      if (needsContinueRefresh && last && findQuranSurahMeta(last.surah)) render();
+      else renderQuranListItems();
+    }).catch(function () {
+      if (state.tab === 'quran' && state.quranSurah == null) renderQuranListItems();
+    });
+    loadQuranText().catch(function () {});
+  }
+
+  function renderQuranListItems() {
+    var list = document.getElementById('quranSurahList');
+    if (!list) return;
+    if (!state.quranSurahs.length) {
+      if (state.quranIndexError) {
+        list.innerHTML = '<div class="empty">Не удалось загрузить список сур. Проверьте интернет.</div>' +
+          '<button type="button" class="btn small gold" id="quranRetryBtn" style="align-self:center">Повторить</button>';
+        var retry = document.getElementById('quranRetryBtn');
+        if (retry) {
+          retry.addEventListener('click', function () {
+            quranIndexPromise = null;
+            state.quranIndexError = false;
+            renderQuranListItems();
+            loadQuranIndex().then(function () {
+              if (state.tab === 'quran' && state.quranSurah == null) renderQuranListItems();
+            }).catch(function () {
+              if (state.tab === 'quran' && state.quranSurah == null) renderQuranListItems();
+            });
+          });
+        }
+      } else {
+        list.innerHTML = '<div class="empty">Загрузка списка сур…</div>';
+      }
+      return;
+    }
+    var query = norm(state.quranQuery);
+    var html = '';
+    for (var i = 0; i < state.quranSurahs.length; i++) {
+      var surah = state.quranSurahs[i];
+      if (!surah || !surah.n) continue;
+      var haystack = norm([surah.n, surah.name, surah.meaning].join(' '));
+      if (query && haystack.indexOf(query) === -1) continue;
+      html +=
+        '<button type="button" class="quran-surah-row" data-quran-surah="' + esc(surah.n) + '">' +
+          '<span class="quran-surah-num">' + esc(surah.n) + '</span>' +
+          '<span class="quran-surah-main">' +
+            '<span class="quran-surah-name">' + esc(surah.name) + '</span>' +
+            '<span class="quran-surah-sub">' + esc(surah.meaning) + ' · ' + esc(ayahCountLabel(surah.ayahs)) + '</span>' +
+          '</span>' +
+          '<span class="quran-surah-arabic arabic">' + esc(surah.arabic) + '</span>' +
+        '</button>';
+    }
+    if (!html) html = '<div class="empty">Ничего не найдено.</div>';
+    list.innerHTML = html;
+    var buttons = list.querySelectorAll('[data-quran-surah]');
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener('click', function (event) {
+        openQuranSurah(Number(event.currentTarget.getAttribute('data-quran-surah')));
+      });
+    }
+  }
+
+  function openQuranSurah(n, ayah) {
+    n = Number(n);
+    if (!(n >= 1 && n <= 114)) return;
+    stopQuranAudio();
+    state.quranSurah = n;
+    state.quranAyah = ayah ? Number(ayah) : null;
+    render();
+  }
+
+  function renderQuranSurah(root) {
+    var n = Number(state.quranSurah);
+    var meta = findQuranSurahMeta(n);
+    var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[n] : null;
+    if (!chapter) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranSurahBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>' + esc(meta ? meta.name : 'Коран') + '</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranSurahLoading">Загрузка суры…</div>';
+      var backLoading = document.getElementById('quranSurahBackBtn');
+      if (backLoading) {
+        backLoading.addEventListener('click', function () {
+          stopQuranAudio();
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      Promise.all([
+        state.quranSurahs.length ? Promise.resolve(state.quranSurahs) : loadQuranIndex().catch(function () { return []; }),
+        loadQuranText()
+      ]).then(function () {
+        if (state.tab === 'quran' && Number(state.quranSurah) === n) render();
+      }).catch(function () {
+        if (state.tab !== 'quran' || Number(state.quranSurah) !== n) return;
+        var loading = document.getElementById('quranSurahLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить суру. Проверьте интернет и попробуйте снова.';
+      });
+      return;
+    }
+    if (!meta) {
+      meta = { n: n, name: 'Сура ' + n, meaning: '', arabic: '', ayahs: chapter.count };
+    }
+    var fontSize = currentQuranFontSize();
+    var reciterId = currentQuranReciter();
+    var reciterOptions = '';
+    for (var r = 0; r < QURAN_RECITERS.length; r++) {
+      reciterOptions += '<option value="' + QURAN_RECITERS[r].id + '"' + (QURAN_RECITERS[r].id === reciterId ? ' selected' : '') + '>' + esc(QURAN_RECITERS[r].name) + '</option>';
+    }
+    var ayahsHtml = '';
+    for (var a = 1; a <= chapter.count; a++) {
+      var arabic = chapter.arabic[a] || '';
+      var translit = chapter.translit[a] || '';
+      var translation = chapter.translation[a] || '';
+      var footnote = chapter.footnotes[a] || '';
+      ayahsHtml +=
+        '<article class="card quran-ayah" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
+          '<div class="quran-ayah-head">' +
+            '<span class="quran-ayah-ref">' + n + ':' + a + '</span>' +
+            '<div class="quran-ayah-actions">' +
+              '<button type="button" class="btn small" data-quran-listen="' + n + ':' + a + '">' + ICONS.play + '<span>Слушать</span></button>' +
+              '<button type="button" class="icon-btn quran-share-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом">' + ICONS.share + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
+          (translit ? '<p class="quran-ayah-translit">' + esc(translit) + '</p>' : '') +
+          (translation ? '<p class="quran-ayah-translation">' + esc(translation) + '</p>' : '') +
+          (footnote ? '<details class="quran-footnote"><summary>Примечание к переводу</summary><p>' + esc(footnote) + '</p></details>' : '') +
+        '</article>';
+    }
+    var bismillahHtml = (n !== 1 && n !== 9)
+      ? '<p class="quran-bismillah arabic" lang="ar" dir="rtl">' + esc(QURAN_BASMALA) + '</p>'
+      : '';
+    var nextMeta = findQuranSurahMeta(n + 1);
+    var nextLabel = nextMeta ? ('Следующая сура: ' + nextMeta.name) : 'К списку сур';
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranSurahBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>' + esc(meta.name) + '</h1>' +
+      '</div>' +
+      '<div class="card quran-hero">' +
+        '<div class="quran-hero-top">' +
+          '<div class="quran-hero-text">' +
+            '<p class="eyebrow" style="margin:0 0 2px">' + esc(ayahCountLabel(meta.ayahs || chapter.count)) + ' · сура ' + n + '</p>' +
+            '<p class="quran-hero-meaning">' + esc(meta.meaning || '') + '</p>' +
+          '</div>' +
+          '<span class="quran-hero-arabic arabic">' + esc(meta.arabic || '') + '</span>' +
+        '</div>' +
+        '<div class="quran-controls">' +
+          '<button type="button" class="btn gold quran-listen-surah" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
+          '<div class="quran-control-row">' +
+            '<label class="quran-control-label" for="quranReciterSelect">Чтец</label>' +
+            '<select id="quranReciterSelect" class="quran-select">' + reciterOptions + '</select>' +
+          '</div>' +
+          '<div class="quran-control-row">' +
+            '<span class="quran-control-label">Размер арабского текста</span>' +
+            '<div class="quran-font-controls">' +
+              '<button type="button" class="icon-btn" id="quranFontDown" aria-label="Уменьшить арабский текст">−</button>' +
+              '<span id="quranFontValue">' + fontSize + 'px</span>' +
+              '<button type="button" class="icon-btn" id="quranFontUp" aria-label="Увеличить арабский текст">+</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      bismillahHtml +
+      '<div id="quranAyahList" class="quran-ayahs" style="--quran-arabic:' + fontSize + 'px">' + ayahsHtml + '</div>' +
+      '<div class="card quran-end-card">' +
+        '<p class="eyebrow" style="margin:0">Конец суры</p>' +
+        '<p class="quran-end-name">' + esc(meta.name) + '</p>' +
+        '<button type="button" class="btn gold quran-next-btn" id="quranNextSurahBtn"><span>' + esc(nextLabel) + '</span><span aria-hidden="true">›</span></button>' +
+        '<p class="hint" style="margin:6px 0 0">Транскрипция машинная — сверяйтесь с чтецом. Перевод: Абу Адель (QuranEnc.com).</p>' +
+      '</div>';
+
+    var back = document.getElementById('quranSurahBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        clearQuranScrollTracking();
+        stopQuranAudio();
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    var listenSurah = document.getElementById('quranListenSurahBtn');
+    if (listenSurah) {
+      listenSurah.addEventListener('click', function () {
+        toggleQuranSurahAudio(n);
+      });
+    }
+    var reciterSelect = document.getElementById('quranReciterSelect');
+    if (reciterSelect) {
+      reciterSelect.addEventListener('change', function (event) {
+        var value = event.target.value;
+        var valid = false;
+        for (var ri = 0; ri < QURAN_RECITERS.length; ri++) {
+          if (QURAN_RECITERS[ri].id === value) {
+            valid = true;
+            break;
+          }
+        }
+        if (!valid) return;
+        state.quranReciter = value;
+        storeSet('quranReciter', value);
+        if (quranAudioState.active) stopQuranAudio();
+      });
+    }
+    var fontDown = document.getElementById('quranFontDown');
+    if (fontDown) {
+      fontDown.addEventListener('click', function () {
+        setQuranFontSize(-2);
+      });
+    }
+    var fontUp = document.getElementById('quranFontUp');
+    if (fontUp) {
+      fontUp.addEventListener('click', function () {
+        setQuranFontSize(2);
+      });
+    }
+    var listenButtons = root.querySelectorAll('[data-quran-listen]');
+    for (var lb = 0; lb < listenButtons.length; lb++) {
+      listenButtons[lb].addEventListener('click', function (event) {
+        var parts = String(event.currentTarget.getAttribute('data-quran-listen')).split(':');
+        var s = Number(parts[0]);
+        var ay = Number(parts[1]);
+        if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
+        toggleQuranAyahAudio(s, ay);
+      });
+    }
+    var shareButtons = root.querySelectorAll('[data-quran-share]');
+    for (var sb = 0; sb < shareButtons.length; sb++) {
+      shareButtons[sb].addEventListener('click', function (event) {
+        var ayahNumber = Number(event.currentTarget.getAttribute('data-quran-share'));
+        if (!chapter.arabic[ayahNumber]) return;
+        shareStory('dua', {
+          arabic: chapter.arabic[ayahNumber],
+          transcription: chapter.translit[ayahNumber] || '',
+          translation: chapter.translation[ayahNumber] || '',
+          source: 'Коран, ' + n + ':' + ayahNumber
+        });
+      });
+    }
+    var nextBtn = document.getElementById('quranNextSurahBtn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', function () {
+        clearQuranScrollTracking();
+        stopQuranAudio();
+        state.quranAyah = null;
+        state.quranSurah = n < 114 ? n + 1 : null;
+        render();
+      });
+    }
+    var targetAyah = state.quranAyah;
+    state.quranAyah = null;
+    if (targetAyah) {
+      saveQuranLastRead(n, targetAyah);
+      setTimeout(function () {
+        if (state.tab !== 'quran' || Number(state.quranSurah) !== n) return;
+        var target = document.getElementById('quran-ayah-' + targetAyah);
+        if (!target) return;
+        target.classList.add('search-hit');
+        try {
+          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch (e) {
+          try { target.scrollIntoView(); } catch (e2) {}
+        }
+      }, 60);
+    } else {
+      saveQuranLastRead(n, 1);
+    }
+    bindQuranScrollTracking(n);
+    updateQuranAudioButtons();
+    if (quranAudioState.active && quranAudioState.surah === n) {
+      highlightQuranAyah(n, quranAudioState.ayah, false);
     }
   }
 
@@ -4099,7 +4785,7 @@
     },
     {
       title: 'Коран',
-      description: 'Аяты из Корана с арабским текстом, транскрипцией, переводом, озвучкой и карточками для сторис.',
+      description: 'Все 114 сур Корана: арабский текст, транскрипция, перевод Абу Аделя и озвучка чтецов.',
       tab: 'quran'
     },
     {
@@ -4195,6 +4881,10 @@
         var section = HELP_SECTIONS[index];
         if (!section) return;
         state.prevTab = 'help';
+        if (section.tab === 'quran') {
+          state.quranSurah = null;
+          state.quranAyah = null;
+        }
         state.tab = section.tab;
         render();
         if (section.openMosques) openMosqueSheet();
@@ -4305,18 +4995,45 @@
     if (azkarItems.length) groups.push({ key: 'azkar', title: 'Азкары', items: azkarItems });
 
     var quranItems = [];
-    for (i = 0; i < QURAN_AYATS.length; i++) {
-      var ayat = QURAN_AYATS[i];
-      var ayatHay = norm([ayat.translation, ayat.transcription, ayat.arabic, ayat.source].join(' '));
-      if (ayatHay.indexOf(query) === -1) continue;
-      quranItems.push({
-        section: 'quran',
-        index: i,
-        fragment: searchMatchedFragment(query, [ayat.translation, ayat.transcription, ayat.arabic]),
-        source: ayat.source || 'Коран'
-      });
+    var quranTotal = 0;
+    if (state.quranData && state.quranData.chapters) {
+      for (var qs = 1; qs <= 114; qs++) {
+        var qChapter = state.quranData.chapters[qs];
+        if (!qChapter) continue;
+        for (var qa = 1; qa <= qChapter.count; qa++) {
+          var qHay = qChapter.hay[qa] || '';
+          if (qHay.indexOf(query) === -1) continue;
+          quranTotal += 1;
+          if (quranItems.length < 40) {
+            var qTranslation = qChapter.translation[qa] || '';
+            var qTranslit = qChapter.translit[qa] || '';
+            var qArabic = qChapter.arabic[qa] || '';
+            quranItems.push({
+              section: 'quran',
+              surah: qs,
+              ayah: qa,
+              fragment: searchMatchedFragment(query, [qTranslation, qTranslit, qArabic]),
+              source: 'Коран, ' + qs + ':' + qa
+            });
+          }
+        }
+      }
+    } else {
+      for (i = 0; i < QURAN_AYATS.length; i++) {
+        var ayat = QURAN_AYATS[i];
+        var ayatHay = norm([ayat.translation, ayat.transcription, ayat.arabic, ayat.source].join(' '));
+        if (ayatHay.indexOf(query) === -1) continue;
+        quranTotal += 1;
+        quranItems.push({
+          section: 'quran',
+          surah: ayat.sura,
+          ayah: ayat.ayah,
+          fragment: searchMatchedFragment(query, [ayat.translation, ayat.transcription, ayat.arabic]),
+          source: ayat.source || 'Коран'
+        });
+      }
     }
-    if (quranItems.length) groups.push({ key: 'quran', title: 'Коран', items: quranItems });
+    if (quranItems.length) groups.push({ key: 'quran', title: 'Коран', items: quranItems, total: quranTotal });
 
     return groups;
   }
@@ -4347,6 +5064,9 @@
       });
     }
     renderAppSearchResults();
+    loadQuranText().then(function () {
+      if (state.tab === 'search' && norm(state.searchQuery)) renderAppSearchResults();
+    }).catch(function () {});
   }
 
   function renderAppSearchResults() {
@@ -4379,13 +5099,17 @@
             '<span class="app-search-arrow" aria-hidden="true">›</span>' +
           '</button>';
       }
+      var groupCount = group.total || group.items.length;
       html +=
         '<section class="app-search-group">' +
           '<div class="app-search-group-head">' +
             '<span>' + esc(group.title) + '</span>' +
-            '<span class="app-search-group-count">' + group.items.length + '</span>' +
+            '<span class="app-search-group-count">' + groupCount + '</span>' +
           '</div>' +
           '<div class="app-search-group-list">' + rows + '</div>' +
+          (groupCount > group.items.length
+            ? '<p class="hint" style="margin:0 4px">Показаны первые ' + group.items.length + ' из ' + groupCount + '</p>'
+            : '') +
         '</section>';
     }
     list.innerHTML = html;
@@ -4422,7 +5146,14 @@
       }
       state.tab = 'azkar';
     } else if (result.section === 'quran') {
+      var qSurah = Number(result.surah);
+      var qAyah = Number(result.ayah);
+      if (!(qSurah >= 1 && qSurah <= 114)) return;
+      state.quranSurah = qSurah;
+      state.quranAyah = qAyah >= 1 ? qAyah : 1;
       state.tab = 'quran';
+      render();
+      return;
     } else {
       return;
     }
@@ -4502,7 +5233,7 @@
       'Азан в момент намаза и прослушивание азана',
       'Хадисы дня и избранное',
       'Дуа из Корана и сунны с озвучкой и отправкой фото или видео',
-      'Раздел «Коран»: аяты 78:8 и 2:183 с озвучкой',
+      'Раздел «Коран»: все 114 сур с переводом, транскрипцией и озвучкой',
       'Тасбих со счётчиком',
       'Азкары утра и вечера со счётчиком',
       'Кибла: компас и мечети рядом',
@@ -4711,6 +5442,8 @@
     if (quranRow) {
       quranRow.addEventListener('click', function () {
         state.prevTab = 'settings';
+        state.quranSurah = null;
+        state.quranAyah = null;
         state.tab = 'quran';
         render();
       });
