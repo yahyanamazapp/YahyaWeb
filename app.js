@@ -3223,6 +3223,7 @@
       '<div class="segmented" style="align-self:center">' +
         '<button type="button" data-fav-mode="hadiths" class="' + (state.favMode === 'hadiths' ? 'active' : '') + '">Хадисы</button>' +
         '<button type="button" data-fav-mode="duas" class="' + (state.favMode === 'duas' ? 'active' : '') + '">Дуа</button>' +
+        '<button type="button" data-fav-mode="names" class="' + (state.favMode === 'names' ? 'active' : '') + '">Имена</button>' +
       '</div>' +
       '<div id="favList" class="list"></div>';
 
@@ -3245,7 +3246,7 @@
       modes[i].addEventListener('click', function (event) {
         var mode = event.currentTarget.getAttribute('data-fav-mode');
         if (mode === state.favMode) return;
-        state.favMode = mode === 'duas' ? 'duas' : 'hadiths';
+        state.favMode = mode === 'duas' ? 'duas' : (mode === 'names' ? 'names' : 'hadiths');
         render();
       });
     }
@@ -3257,7 +3258,33 @@
     if (!list) return;
     var query = norm(state.favQuery);
     var html = '';
-    if (state.favMode === 'duas') {
+    if (state.favMode === 'names') {
+      var nameFavs = getNameFavs();
+      for (var nf = 0; nf < nameFavs.length; nf++) {
+        var nameItem = findName(nameFavs[nf]);
+        if (!nameItem) continue;
+        var nameHaystack = norm([nameItem.name, nameItem.meaning, nameItem.arabic, String(nameItem.n)].join(' '));
+        if (query && nameHaystack.indexOf(query) === -1) continue;
+        html +=
+          '<div class="card name-card">' +
+            '<div class="name-head">' +
+              '<span class="name-number">' + esc(nameItem.n) + '</span>' +
+              '<span class="arabic name-arabic">' + esc(nameItem.arabic || '') + '</span>' +
+            '</div>' +
+            '<p class="name-title">' + esc(nameItem.name || '') + '</p>' +
+            '<p class="card-text muted">' + esc(nameItem.meaning || '') + '</p>' +
+            '<div class="card-actions">' +
+              (nameItem.audio ? listenButton('name:' + nameItem.n) : '') +
+              '<button type="button" class="icon-btn favorite-btn active" data-fav-name-remove="' + esc(nameItem.n) + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
+            '</div>' +
+          '</div>';
+      }
+      if (!html) {
+        html = '<div class="empty">' + (query
+          ? 'Ничего не найдено.'
+          : 'Здесь появятся имена Аллаха, отмеченные сердечком. Отмечайте их на экране «99 имён Аллаха».') + '</div>';
+      }
+    } else if (state.favMode === 'duas') {
       var favIds = getDuaFavs();
       for (var f = 0; f < favIds.length; f++) {
         var dua = findDua(favIds[f]);
@@ -3354,6 +3381,15 @@
           favs.splice(index, 1);
           storeSet('duaFavs', favs);
         }
+        renderFavoritesList();
+      });
+    }
+    var nameRemoves = list.querySelectorAll('[data-fav-name-remove]');
+    for (var nr = 0; nr < nameRemoves.length; nr++) {
+      nameRemoves[nr].addEventListener('click', function (event) {
+        var n = Number(event.currentTarget.getAttribute('data-fav-name-remove'));
+        if (!n) return;
+        toggleNameFav(n);
         renderFavoritesList();
       });
     }
