@@ -1,4 +1,4 @@
-var CACHE_NAME = 'yahya-web-v96';
+var CACHE_NAME = 'yahya-web-v97';
 var PRECACHE = [
   './',
   './index.html',
@@ -60,6 +60,7 @@ self.addEventListener('fetch', function (event) {
   if (request.method !== 'GET') return;
   var url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf('/assets/video/') !== -1) return;
 
   if (request.mode === 'navigate') {
     var isSocial = url.pathname.indexOf('social') !== -1;

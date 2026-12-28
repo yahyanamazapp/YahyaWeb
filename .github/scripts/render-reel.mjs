@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
-const PAGE_URL = 'http://127.0.0.1:8765/reel.html?render=1';
+const PAGE_URL = 'http://127.0.0.1:8765/reel.html?render=1&ss=1';
 const AUDIO = 'assets/audio/dua_knowledge_reel.mp3';
 const OUTPUT = 'assets/video/yahya-reel.mp4';
 const FPS = 30;

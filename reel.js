@@ -9,6 +9,11 @@
   var GOLD = '#e9c375';
   var CREAM = '#f4f1ea';
   var RENDER_MODE = /[?&]render=1/.test(location.search);
+  var RENDER_SS = 2;
+  var renderSsMatch = location.search.match(/[?&]ss=(\d+)/);
+  if (renderSsMatch) {
+    RENDER_SS = Math.max(1, Math.min(3, parseInt(renderSsMatch[1], 10) || 1));
+  }
 
   var CAPTIONS = [
     {
@@ -661,7 +666,7 @@
   var previewCtx = previewCanvas.getContext('2d');
   var previewScale = previewCanvas.width / W;
   var statusEl = document.getElementById('status');
-  var downloadBtn = document.getElementById('downloadBtn');
+  var downloadBtn = document.getElementById('downloadLink');
   var shareBtn = document.getElementById('shareBtn');
   var resultVideo = document.getElementById('resultVideo');
   var resultUrl = null;
@@ -1020,25 +1025,44 @@
     }
   }
 
-  downloadBtn.addEventListener('click', function () {
-    createVideo().then(function (blob) {
-      saveBlob(blob, 'yahya-reel.mp4');
-    }).catch(function () {});
-  });
+  var VIDEO_FILE = 'assets/video/yahya-reel.mp4';
+
+  function saveStaticVideo() {
+    try {
+      var link = document.createElement('a');
+      link.href = VIDEO_FILE;
+      link.download = 'yahya-reel.mp4';
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (e) {
+      setStatus('Не удалось сохранить видео');
+    }
+  }
 
   shareBtn.addEventListener('click', function () {
-    createVideo().then(function (blob) {
+    setStatus('Готовим файл для отправки…');
+    fetch(VIDEO_FILE).then(function (response) {
+      if (!response.ok) throw new Error('file');
+      return response.blob();
+    }).then(function (blob) {
       var file = null;
-      try { file = new File([blob], 'yahya-reel.mp4', { type: blob.type || 'video/mp4' }); } catch (e) { file = null; }
+      try { file = new File([blob], 'yahya-reel.mp4', { type: 'video/mp4' }); } catch (e) { file = null; }
       if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        navigator.share({
+        return navigator.share({
           files: [file],
           text: 'Дуа о знании. Яхья — мусульманский помощник. @yahya.namaz.app'
-        }).catch(function () {});
-      } else {
-        saveBlob(blob, 'yahya-reel.mp4');
+        });
       }
-    }).catch(function () {});
+      saveStaticVideo();
+    }).catch(function (err) {
+      if (!err || err.name !== 'AbortError') saveStaticVideo();
+    }).then(function () {
+      idleStatus();
+    }, function () {
+      idleStatus();
+    });
   });
 
   assets = null;
@@ -1056,7 +1080,7 @@
 
   function frameDataUrl(t, quality) {
     if (!assets) return null;
-    var SS = 2;
+    var SS = RENDER_SS;
     if (!superCanvas) {
       superCanvas = document.createElement('canvas');
       superCanvas.width = W * SS;
