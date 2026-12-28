@@ -712,9 +712,6 @@
               });
               audioEncoder.encode(audioData);
               audioData.close();
-              if (audioEncoder.encodeQueueSize > 10) {
-                await new Promise(function (r) { setTimeout(r, 4); });
-              }
             }
           }
 
