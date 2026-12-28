@@ -83,7 +83,7 @@
         ali: {
           filePost: 'ali-parfum-post.png',
           fileStory: 'ali-parfum-story.png',
-          share: 'Это наш брат Али — он продаёт парфюм премиум-качества. Поддержите Али и загляните в его Instagram: @ing__parfum_06 https://www.instagram.com/ing__parfum_06/'
+          share: 'Парфюм премиум-качества — стойкие и благородные ароматы. Поддержите Али и загляните в его Instagram: @ing__parfum_06 https://www.instagram.com/ing__parfum_06/'
         }
       };
 
@@ -411,42 +411,108 @@
       }
 
       function drawAli(ctx, height, dy, assets) {
-        drawLogo(ctx, assets.logo, 540, 238 + dy, 105);
+        var cx = 540;
+        var cy = 250 + dy;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.34)';
+        ctx.shadowBlur = 52;
+        ctx.shadowOffsetY = 14;
+        ctx.fillStyle = '#0b2b1e';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 100, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(233,195,117,0.65)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 100, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(233,195,117,0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 114, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = GOLD;
+        ctx.lineWidth = 5;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        roundRect(ctx, -18, -50, 36, 26, 8);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-9, -24);
+        ctx.lineTo(9, -24);
+        ctx.stroke();
+        roundRect(ctx, -35, -10, 70, 64, 15);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(233,195,117,0.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-15, 20);
+        ctx.lineTo(15, 20);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-23, 4);
+        ctx.lineTo(-23, 28);
+        ctx.stroke();
+        ctx.restore();
+
+        function sparkle(sx, sy, size, alpha) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = GOLD;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - size);
+          ctx.quadraticCurveTo(sx, sy, sx + size, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy + size);
+          ctx.quadraticCurveTo(sx, sy, sx - size, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy - size);
+          ctx.fill();
+          ctx.restore();
+        }
+        sparkle(352, 176 + dy, 16, 0.85);
+        sparkle(726, 206 + dy, 11, 0.6);
+        sparkle(700, 128 + dy, 8, 0.45);
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         ctx.fillStyle = 'rgba(233,195,117,0.9)';
         ctx.font = '600 28px ' + SANS;
-        if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
-        ctx.fillText('НАШ БРАТ АЛИ', 540, 404 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '7px';
+        ctx.fillText('ПАРФЮМ', 540, 420 + dy);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
         ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,0.25)';
-        ctx.shadowBlur = 18;
-        ctx.shadowOffsetY = 6;
+        ctx.shadowColor = 'rgba(0,0,0,0.28)';
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 7;
         ctx.fillStyle = GOLD;
-        ctx.font = '700 54px ' + SERIF;
-        ctx.fillText('Парфюм премиум-качества', 540, 496 + dy);
+        ctx.font = '700 56px ' + SERIF;
+        ctx.fillText('Парфюм премиум-качества', 540, 512 + dy);
         ctx.fillStyle = CREAM;
-        ctx.font = '700 52px ' + SERIF;
-        ctx.fillText('Поддержите Али', 540, 570 + dy);
+        ctx.font = '700 54px ' + SERIF;
+        ctx.fillText('Поддержите Али', 540, 590 + dy);
         ctx.restore();
 
-        drawDivider(ctx, 632 + dy);
+        drawDivider(ctx, 652 + dy);
 
-        ctx.fillStyle = 'rgba(244,241,234,0.9)';
-        ctx.font = '500 34px ' + SANS;
-        ctx.fillText('Это наш брат Али. Он продаёт парфюм', 540, 704 + dy);
-        ctx.fillText('премиум-качества. Поддержите Али —', 540, 758 + dy);
-        ctx.fillText('загляните в его Instagram и выберите аромат.', 540, 812 + dy);
+        ctx.fillStyle = 'rgba(244,241,234,0.92)';
+        ctx.font = '500 35px ' + SANS;
+        ctx.fillText('Стойкие и благородные ароматы на каждый день', 540, 722 + dy);
+        ctx.fillText('и для особых случаев. Загляните в Instagram', 540, 778 + dy);
+        ctx.fillText('и выберите свой аромат.', 540, 834 + dy);
 
-        drawQr(ctx, ALI_URL, 390, 846 + dy, 300);
+        drawQr(ctx, ALI_URL, 390, 862 + dy, 300);
 
         ctx.fillStyle = 'rgba(233,195,117,0.9)';
         ctx.font = '600 28px ' + SANS;
-        ctx.fillText('@ing__parfum_06 · наведите камеру телефона', 540, 1188 + dy);
+        ctx.fillText('@ing__parfum_06 · наведите камеру телефона', 540, 1202 + dy);
       }
 
       var assetsPromise = Promise.all([
