@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05150f">
+  <title>Яхья — видео для Reels</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: #05150f; color: #f4f1ea; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+    body {
+      min-height: 100vh; padding: 22px 16px 30px;
+      background: radial-gradient(120% 50% at 50% 0%, rgba(233,195,117,0.08), transparent 60%), #05150f;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    h1 { font-size: 19px; font-weight: 700; color: #e9c375; letter-spacing: 0.2px; margin-bottom: 14px; text-align: center; }
+    .preview {
+      width: 100%; max-width: 420px; border-radius: 22px; overflow: hidden;
+      background: #071c13; box-shadow: 0 22px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(233,195,117,0.18);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .preview canvas { display: block; width: 100%; height: auto; }
+    .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
+    .actions button {
+      padding: 13px 18px; border: 1px solid rgba(233,195,117,0.45); border-radius: 13px;
+      background: #0d251b; color: #e9c375; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer;
+    }
+    .actions button:active { background: #123626; }
+    .actions button:disabled { opacity: 0.55; cursor: default; }
+    .status { margin-top: 12px; color: rgba(244,241,234,0.62); font-size: 13px; text-align: center; min-height: 18px; }
+    .result { display: block; width: 100%; max-width: 420px; margin-top: 16px; border-radius: 18px; background: #000; border: 1px solid rgba(233,195,117,0.22); }
+    .result[hidden] { display: none; }
+    .hint { margin-top: 8px; color: rgba(244,241,234,0.48); font-size: 12.5px; text-align: center; max-width: 360px; line-height: 1.45; }
+    .hint-link { color: #e9c375; font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(233,195,117,0.35); }
+  </style>
+</head>
+<body>
+  <h1>Видео «Яхья» для Reels</h1>
+  <div class="preview" id="previewWrap">
+    <canvas id="previewCanvas" width="720" height="1280"></canvas>
+  </div>
+  <div class="actions">
+    <button id="downloadBtn" type="button">Скачать видео 1080×1920</button>
+    <button id="shareBtn" type="button">Поделиться</button>
+  </div>
+  <div class="status" id="status">Загрузка…</div>
+  <video id="resultVideo" class="result" controls playsinline preload="metadata" hidden></video>
+  <p class="hint">Дуа о знании. В видео — лого Яхья, текст дуа, дерево с качествами и @yahya.namaz.app. Звук — оригинальное аудио из референс-рилса.</p>
+  <p class="hint"><a class="hint-link" href="announcement-card.html">Карточки для Instagram →</a></p>
+  <script src="vendor/mp4-muxer.js"></script>
+  <script src="reel.js"></script>
+</body>
+</html>

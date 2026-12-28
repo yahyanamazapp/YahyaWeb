@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#05150f">
-  <title>Яхья — карточка для Instagram</title>
+  <title>Карточки «Яхья» для Instagram</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { background: #05150f; color: #f4f1ea; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
@@ -13,7 +13,21 @@
       background: radial-gradient(120% 50% at 50% 0%, rgba(233,195,117,0.08), transparent 60%), #05150f;
       display: flex; flex-direction: column; align-items: center;
     }
-    h1 { font-size: 19px; font-weight: 700; color: #e9c375; letter-spacing: 0.2px; margin-bottom: 16px; text-align: center; }
+    h1 { font-size: 19px; font-weight: 700; color: #e9c375; letter-spacing: 0.2px; margin-bottom: 14px; text-align: center; }
+    .card-switch {
+      display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px;
+      border-radius: 999px; border: 1px solid rgba(233,195,117,0.28); background: rgba(13,37,27,0.6);
+    }
+    .card-switch button {
+      border: 0; background: transparent; color: rgba(244,241,234,0.62);
+      font-family: inherit; font-size: 13.5px; font-weight: 600; line-height: 1;
+      padding: 9px 16px; border-radius: 999px; cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    .card-switch button.active {
+      background: linear-gradient(180deg, #f5dca4, #e7bf74);
+      color: #1a2b20;
+    }
     .preview {
       width: 100%; max-width: 520px; border-radius: 22px; overflow: hidden;
       background: #071c13; box-shadow: 0 22px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(233,195,117,0.18);
@@ -24,28 +38,47 @@
     .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
     .actions button {
       padding: 13px 18px; border: 1px solid rgba(233,195,117,0.45); border-radius: 13px;
-      background: #0d251b; color: #e9c375; font: 600 14px/1.2 inherit; cursor: pointer;
+      background: #0d251b; color: #e9c375; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer;
     }
     .actions button:active { background: #123626; }
-    .hint { margin-top: 12px; color: rgba(244,241,234,0.5); font-size: 12.5px; text-align: center; max-width: 340px; line-height: 1.45; }
+    .hint { margin-top: 12px; color: rgba(244,241,234,0.5); font-size: 12.5px; text-align: center; max-width: 360px; line-height: 1.45; }
     .hint-link { color: #e9c375; font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(233,195,117,0.35); }
   </style>
 </head>
 <body>
-  <h1>Карточка «Яхья» для Instagram</h1>
+  <h1>Карточки «Яхья» для Instagram</h1>
+  <div class="card-switch" role="tablist" aria-label="Выбор карточки">
+    <button type="button" role="tab" aria-selected="true" class="active" data-card="announce">Анонс</button>
+    <button type="button" role="tab" aria-selected="false" data-card="bezlikie">Безликие</button>
+  </div>
   <div class="preview" id="preview"><div class="loading">Готовим карточку…</div></div>
   <div class="actions">
     <button id="savePost" type="button">Скачать пост 1080×1350</button>
     <button id="saveStory" type="button">Скачать сторис 1080×1920</button>
     <button id="share" type="button">Поделиться</button>
   </div>
-  <p class="hint">Готовый PNG можно сразу выложить в Instagram. Внутри — лого, ник @yahya.namaz.app и текст объявления.<br><a class="hint-link" href="announce.html">Открыть страницу анонса →</a></p>
+  <p class="hint">Готовый PNG можно сразу выложить в Instagram. Внутри — лого, @yahya.namaz.app и текст.<br><a class="hint-link" href="announce.html">Страница анонса →</a> · <a class="hint-link" href="reel.html">Видео для Reels →</a></p>
+  <script src="vendor/qrcode.js"></script>
   <script>
     (function () {
       var SANS = '-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif';
       var SERIF = 'Georgia, "Times New Roman", serif';
       var GOLD = '#e9c375';
       var CREAM = '#f4f1ea';
+      var BEZLIKIE_URL = 'https://m.bezlikie.com/app/1XvLoSMKHG5uv2Wf7';
+
+      var CARD_META = {
+        announce: {
+          filePost: 'yahya-post.png',
+          fileStory: 'yahya-story.png',
+          share: 'Яхья — скоро в App Store и Google Play, Ин Ша Аллах. @yahya.namaz.app'
+        },
+        bezlikie: {
+          filePost: 'bezlikie-post.png',
+          fileStory: 'bezlikie-story.png',
+          share: 'Наш народный проект «Безликие», который помогал нам, сейчас нуждается в нас. У них идёт сбор на обновление приложения — поддержите их! ' + BEZLIKIE_URL
+        }
+      };
 
       function roundRect(ctx, x, y, w, h, r) {
         ctx.beginPath();
@@ -122,14 +155,265 @@
         } catch (e) {}
       }
 
-      function render(height) {
-        return Promise.all([
-          loadImage('assets/logo.png'),
-          svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f4f1ea" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>'),
-          svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#00c3ff" d="M1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924z"/><path fill="#00e676" d="M12.544 10.989l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973z"/><path fill="#ffce00" d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594z"/><path fill="#ff3a44" d="M12.544 13.056l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></svg>'),
-          svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#e9c375" stroke-width="1.8"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5"/><circle cx="12" cy="12" r="4.1"/><circle cx="17" cy="7" r="1.2" fill="#e9c375" stroke="none"/></svg>')
-        ]).then(function (images) {
-          var logo = images[0], apple = images[1], play = images[2], instagram = images[3];
+      function drawBackground(ctx, width, height, dy) {
+        var gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, '#184a36');
+        gradient.addColorStop(0.46, '#0b2b1e');
+        gradient.addColorStop(1, '#051510');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, width, height);
+
+        var glow = ctx.createRadialGradient(540, 250 + dy, 40, 540, 250 + dy, 760);
+        glow.addColorStop(0, 'rgba(233,195,117,0.14)');
+        glow.addColorStop(1, 'rgba(233,195,117,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, width, height);
+
+        drawPattern(ctx, width, height);
+        drawNoise(ctx, width, height);
+      }
+
+      function drawFrame(ctx, height, dy) {
+        ctx.strokeStyle = 'rgba(233,195,117,0.42)';
+        ctx.lineWidth = 3;
+        roundRect(ctx, 40, 40 + dy, 1000, height - 80 - dy * 2, 46);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(233,195,117,0.16)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, 60, 60 + dy, 960, height - 120 - dy * 2, 32);
+        ctx.stroke();
+      }
+
+      function drawLogo(ctx, logo, lx, ly, lr) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.32)';
+        ctx.shadowBlur = 54;
+        ctx.shadowOffsetY = 14;
+        ctx.fillStyle = '#0b2b1e';
+        ctx.beginPath();
+        ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        if (logo) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(logo, lx - lr, ly - lr, lr * 2, lr * 2);
+          ctx.restore();
+        }
+        ctx.strokeStyle = 'rgba(233,195,117,0.62)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(233,195,117,0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(lx, ly, lr + 14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      function drawDivider(ctx, y) {
+        ctx.strokeStyle = 'rgba(233,195,117,0.38)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(318, y);
+        ctx.lineTo(502, y);
+        ctx.moveTo(578, y);
+        ctx.lineTo(762, y);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.beginPath();
+        ctx.moveTo(540, y - 10);
+        ctx.lineTo(550, y);
+        ctx.lineTo(540, y + 10);
+        ctx.lineTo(530, y);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawHandle(ctx, dy, instagram) {
+        var handle = '@yahya.namaz.app';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 34px ' + SANS;
+        var handleWidth = ctx.measureText(handle).width;
+        var iconSize = 38;
+        var gap = 14;
+        var handleStart = 540 - (iconSize + gap + handleWidth) / 2;
+        if (instagram) ctx.drawImage(instagram, handleStart, 1233 + dy, iconSize, iconSize);
+        ctx.fillStyle = GOLD;
+        ctx.fillText(handle, handleStart + iconSize + gap, 1254 + dy);
+        ctx.textAlign = 'center';
+      }
+
+      function drawQr(ctx, text, x, y, size) {
+        if (typeof qrcode === 'undefined') return;
+        var qr = qrcode(0, 'M');
+        qr.addData(text);
+        qr.make();
+        var count = qr.getModuleCount();
+        var pad = 26;
+        var cell = Math.floor((size - pad * 2) / count);
+        var qrSize = cell * count;
+        var ox = x + Math.floor((size - qrSize) / 2);
+        var oy = y + Math.floor((size - qrSize) / 2);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.3)';
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 10;
+        ctx.fillStyle = CREAM;
+        roundRect(ctx, x, y, size, size, 28);
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(233,195,117,0.65)';
+        ctx.lineWidth = 3;
+        roundRect(ctx, x, y, size, size, 28);
+        ctx.stroke();
+
+        ctx.fillStyle = '#05150f';
+        for (var r = 0; r < count; r++) {
+          for (var c = 0; c < count; c++) {
+            if (qr.isDark(r, c)) ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+          }
+        }
+      }
+
+      function drawAnnounce(ctx, height, dy, assets) {
+        drawLogo(ctx, assets.logo, 540, 268 + dy, 140);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.font = '600 28px ' + SANS;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+        ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 452 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = GOLD;
+        ctx.font = '700 62px ' + SERIF;
+        ctx.fillText('Ас-саляму алейкум', 540, 554 + dy);
+        ctx.fillText('ва-рахмату-Ллах!', 540, 634 + dy);
+        ctx.restore();
+
+        drawDivider(ctx, 704 + dy);
+
+        var regularFont = '500 44px ' + SANS;
+        var brandFont = '700 48px ' + SERIF;
+        var lead = 'Приложение ';
+        var brand = '«Яхья»';
+        ctx.font = regularFont;
+        var leadWidth = ctx.measureText(lead).width;
+        ctx.font = brandFont;
+        var brandWidth = ctx.measureText(brand).width;
+        var lineOneWidth = leadWidth + brandWidth;
+        var lineStart = 540 - lineOneWidth / 2;
+        ctx.textAlign = 'left';
+        ctx.font = regularFont;
+        ctx.fillStyle = CREAM;
+        ctx.fillText(lead, lineStart, 786 + dy);
+        ctx.font = brandFont;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(brand, lineStart + leadWidth, 786 + dy);
+        ctx.textAlign = 'center';
+        ctx.font = regularFont;
+        ctx.fillStyle = CREAM;
+        ctx.fillText('в скором времени будет', 540, 850 + dy);
+        ctx.fillText('доступно в App Store', 540, 912 + dy);
+        ctx.fillText('и Google Play,', 540, 974 + dy);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = GOLD;
+        ctx.font = '700 54px ' + SERIF;
+        ctx.fillText('Ин Ша Аллах', 540, 1052 + dy);
+        ctx.restore();
+
+        function store(x, y, w, icon, label) {
+          var fill = ctx.createLinearGradient(0, y, 0, y + 92);
+          fill.addColorStop(0, 'rgba(233,195,117,0.14)');
+          fill.addColorStop(1, 'rgba(233,195,117,0.05)');
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = 'rgba(233,195,117,0.48)';
+          ctx.lineWidth = 2;
+          roundRect(ctx, x, y, w, 92, 26);
+          ctx.fill();
+          ctx.stroke();
+          if (icon) {
+            var isPlay = label.indexOf('Google') === 0;
+            var iconSize = isPlay ? 50 : 46;
+            ctx.drawImage(icon, x + (isPlay ? 27 : 29), y + (isPlay ? 21 : 23), iconSize, iconSize);
+          }
+          ctx.fillStyle = CREAM;
+          ctx.font = '600 34px ' + SANS;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x + 92, y + 46);
+          ctx.textAlign = 'center';
+        }
+        store(200, 1118 + dy, 320, assets.apple, 'App Store');
+        store(560, 1118 + dy, 320, assets.play, 'Google Play');
+      }
+
+      function drawBezlikie(ctx, height, dy, assets) {
+        drawLogo(ctx, assets.logo, 540, 238 + dy, 105);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.font = '600 28px ' + SANS;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+        ctx.fillText('НАШ НАРОДНЫЙ ПРОЕКТ', 540, 404 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = GOLD;
+        ctx.font = '700 58px ' + SERIF;
+        ctx.fillText('«Безликие» помогали нам', 540, 496 + dy);
+        ctx.fillStyle = CREAM;
+        ctx.fillText('Теперь они нуждаются в нас', 540, 570 + dy);
+        ctx.restore();
+
+        drawDivider(ctx, 632 + dy);
+
+        ctx.fillStyle = 'rgba(244,241,234,0.9)';
+        ctx.font = '500 36px ' + SANS;
+        ctx.fillText('У «Безликих» идёт сбор на обновление', 540, 704 + dy);
+        ctx.fillText('приложения. Поддержите их — пусть помощь', 540, 758 + dy);
+        ctx.fillText('доходит до тех, кто в ней нуждается.', 540, 812 + dy);
+
+        drawQr(ctx, BEZLIKIE_URL, 390, 846 + dy, 300);
+
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.font = '600 28px ' + SANS;
+        ctx.fillText('Наведите камеру телефона · bezlikie.com', 540, 1188 + dy);
+      }
+
+      var assetsPromise = Promise.all([
+        loadImage('assets/logo.png'),
+        svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f4f1ea" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>'),
+        svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#00c3ff" d="M1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924z"/><path fill="#00e676" d="M12.544 10.989l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973z"/><path fill="#ffce00" d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594z"/><path fill="#ff3a44" d="M12.544 13.056l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></svg>'),
+        svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#e9c375" stroke-width="1.8"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5"/><circle cx="12" cy="12" r="4.1"/><circle cx="17" cy="7" r="1.2" fill="#e9c375" stroke="none"/></svg>')
+      ]).then(function (images) {
+        return { logo: images[0], apple: images[1], play: images[2], instagram: images[3] };
+      });
+
+      function render(card, height) {
+        return assetsPromise.then(function (assets) {
           var width = 1080;
           var canvas = document.createElement('canvas');
           canvas.width = width;
@@ -137,186 +421,51 @@
           var ctx = canvas.getContext('2d');
           var dy = height === 1920 ? 285 : 0;
 
-          var gradient = ctx.createLinearGradient(0, 0, 0, height);
-          gradient.addColorStop(0, '#184a36');
-          gradient.addColorStop(0.46, '#0b2b1e');
-          gradient.addColorStop(1, '#051510');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, width, height);
-
-          var glow = ctx.createRadialGradient(540, 250 + dy, 40, 540, 250 + dy, 760);
-          glow.addColorStop(0, 'rgba(233,195,117,0.14)');
-          glow.addColorStop(1, 'rgba(233,195,117,0)');
-          ctx.fillStyle = glow;
-          ctx.fillRect(0, 0, width, height);
-
-          drawPattern(ctx, width, height);
-          drawNoise(ctx, width, height);
-
-          ctx.strokeStyle = 'rgba(233,195,117,0.42)';
-          ctx.lineWidth = 3;
-          roundRect(ctx, 40, 40 + dy, 1000, height - 80 - dy * 2, 46);
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(233,195,117,0.16)';
-          ctx.lineWidth = 1.5;
-          roundRect(ctx, 60, 60 + dy, 960, height - 120 - dy * 2, 32);
-          ctx.stroke();
-
-          // Logo
-          var lx = 540, ly = 268 + dy, lr = 140;
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.32)';
-          ctx.shadowBlur = 54;
-          ctx.shadowOffsetY = 14;
-          ctx.fillStyle = '#0b2b1e';
-          ctx.beginPath();
-          ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          if (logo) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-            ctx.closePath();
-            ctx.clip();
-            ctx.drawImage(logo, lx - lr, ly - lr, lr * 2, lr * 2);
-            ctx.restore();
-          }
-          ctx.strokeStyle = 'rgba(233,195,117,0.62)';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(233,195,117,0.22)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(lx, ly, lr + 14, 0, Math.PI * 2);
-          ctx.stroke();
-
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-
-          // Eyebrow
-          ctx.fillStyle = 'rgba(233,195,117,0.9)';
-          ctx.font = '600 28px ' + SANS;
-          if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
-          ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 452 + dy);
-          if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-
-          // Greeting
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.25)';
-          ctx.shadowBlur = 18;
-          ctx.shadowOffsetY = 6;
-          ctx.fillStyle = GOLD;
-          ctx.font = '700 62px ' + SERIF;
-          ctx.fillText('Ас-саляму алейкум', 540, 554 + dy);
-          ctx.fillText('ва-рахмату-Ллах!', 540, 634 + dy);
-          ctx.restore();
-
-          // Divider
-          ctx.strokeStyle = 'rgba(233,195,117,0.38)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(318, 704 + dy);
-          ctx.lineTo(502, 704 + dy);
-          ctx.moveTo(578, 704 + dy);
-          ctx.lineTo(762, 704 + dy);
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(233,195,117,0.9)';
-          ctx.beginPath();
-          ctx.moveTo(540, 694 + dy);
-          ctx.lineTo(550, 704 + dy);
-          ctx.lineTo(540, 714 + dy);
-          ctx.lineTo(530, 704 + dy);
-          ctx.closePath();
-          ctx.fill();
-
-          // Message
-          var regularFont = '500 44px ' + SANS;
-          var boldFont = '700 44px ' + SANS;
-          var brandFont = '700 48px ' + SERIF;
-          var lead = 'Приложение ';
-          var brand = '«Яхья»';
-          ctx.font = regularFont;
-          var leadWidth = ctx.measureText(lead).width;
-          ctx.font = brandFont;
-          var brandWidth = ctx.measureText(brand).width;
-          var lineOneWidth = leadWidth + brandWidth;
-          var lineStart = 540 - lineOneWidth / 2;
-          ctx.textAlign = 'left';
-          ctx.font = regularFont;
-          ctx.fillStyle = CREAM;
-          ctx.fillText(lead, lineStart, 786 + dy);
-          ctx.font = brandFont;
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(brand, lineStart + leadWidth, 786 + dy);
-          ctx.textAlign = 'center';
-          ctx.font = regularFont;
-          ctx.fillStyle = CREAM;
-          ctx.fillText('в скором времени будет', 540, 850 + dy);
-          ctx.fillText('доступно в App Store', 540, 912 + dy);
-          ctx.fillText('и Google Play,', 540, 974 + dy);
-
-          // In sha Allah
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.25)';
-          ctx.shadowBlur = 14;
-          ctx.shadowOffsetY = 4;
-          ctx.fillStyle = GOLD;
-          ctx.font = '700 54px ' + SERIF;
-          ctx.fillText('Ин Ша Аллах', 540, 1052 + dy);
-          ctx.restore();
-
-          // Store badges
-          function store(x, y, w, icon, label) {
-            var fill = ctx.createLinearGradient(0, y, 0, y + 92);
-            fill.addColorStop(0, 'rgba(233,195,117,0.14)');
-            fill.addColorStop(1, 'rgba(233,195,117,0.05)');
-            ctx.fillStyle = fill;
-            ctx.strokeStyle = 'rgba(233,195,117,0.48)';
-            ctx.lineWidth = 2;
-            roundRect(ctx, x, y, w, 92, 26);
-            ctx.fill();
-            ctx.stroke();
-            if (icon) {
-              var isPlay = label.indexOf('Google') === 0;
-              var iconSize = isPlay ? 50 : 46;
-              ctx.drawImage(icon, x + (isPlay ? 27 : 29), y + (isPlay ? 21 : 23), iconSize, iconSize);
-            }
-            ctx.fillStyle = CREAM;
-            ctx.font = '600 34px ' + SANS;
-            ctx.textAlign = 'left';
-            ctx.fillText(label, x + 92, y + 46);
-            ctx.textAlign = 'center';
-          }
-          store(200, 1118 + dy, 320, apple, 'App Store');
-          store(560, 1118 + dy, 320, play, 'Google Play');
-
-          // Instagram handle
-          var handle = '@yahya.namaz.app';
-          ctx.font = '700 34px ' + SANS;
-          var handleWidth = ctx.measureText(handle).width;
-          var iconSize = 38;
-          var gap = 14;
-          var handleStart = 540 - (iconSize + gap + handleWidth) / 2;
-          if (instagram) ctx.drawImage(instagram, handleStart, 1233 + dy, iconSize, iconSize);
-          ctx.fillStyle = GOLD;
-          ctx.textAlign = 'left';
-          ctx.fillText(handle, handleStart + iconSize + gap, 1254 + dy);
-          ctx.textAlign = 'center';
-
+          drawBackground(ctx, width, height, dy);
+          drawFrame(ctx, height, dy);
+          if (card === 'bezlikie') drawBezlikie(ctx, height, dy, assets);
+          else drawAnnounce(ctx, height, dy, assets);
+          drawHandle(ctx, dy, assets.instagram);
           return canvas;
         });
       }
 
       var preview = document.getElementById('preview');
+      var previewToken = 0;
+      var currentCard = 'announce';
+      var switchButtons = document.querySelectorAll('.card-switch button');
+
       function showPreview(canvas) {
         preview.innerHTML = '';
         canvas.id = 'cardCanvas';
         preview.appendChild(canvas);
       }
-      render(1350).then(showPreview);
+
+      function previewCard(card, height) {
+        var token = ++previewToken;
+        render(card, height).then(function (canvas) {
+          if (token !== previewToken) return;
+          showPreview(canvas);
+        });
+      }
+
+      previewCard('announce', 1350);
+
+      Array.prototype.forEach.call(switchButtons, function (btn) {
+        btn.addEventListener('click', function () {
+          currentCard = btn.getAttribute('data-card') || 'announce';
+          Array.prototype.forEach.call(switchButtons, function (other) {
+            var active = other === btn;
+            other.classList.toggle('active', active);
+            other.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          previewCard(currentCard, 1350);
+        });
+      });
+
+      function meta() {
+        return CARD_META[currentCard] || CARD_META.announce;
+      }
 
       function download(canvas, name) {
         try {
@@ -332,19 +481,28 @@
       }
 
       document.getElementById('savePost').addEventListener('click', function () {
-        render(1350).then(function (canvas) { showPreview(canvas); download(canvas, 'yahya-post.png'); });
+        render(currentCard, 1350).then(function (canvas) {
+          showPreview(canvas);
+          download(canvas, meta().filePost);
+        });
       });
+
       document.getElementById('saveStory').addEventListener('click', function () {
-        render(1920).then(function (canvas) { showPreview(canvas); download(canvas, 'yahya-story.png'); });
+        render(currentCard, 1920).then(function (canvas) {
+          showPreview(canvas);
+          download(canvas, meta().fileStory);
+        });
       });
+
       document.getElementById('share').addEventListener('click', function () {
-        render(1350).then(function (canvas) {
+        render(currentCard, 1350).then(function (canvas) {
           canvas.toBlob(function (blob) {
-            var file = blob ? new File([blob], 'yahya-post.png', { type: 'image/png' }) : null;
+            var info = meta();
+            var file = blob ? new File([blob], info.filePost, { type: 'image/png' }) : null;
             if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-              navigator.share({ files: [file], text: 'Яхья — скоро в App Store и Google Play, Ин Ша Аллах. @yahya.namaz.app' }).catch(function () {});
+              navigator.share({ files: [file], text: info.share }).catch(function () {});
             } else {
-              download(canvas, 'yahya-post.png');
+              download(canvas, info.filePost);
             }
           }, 'image/png');
         });

@@ -1,4 +1,4 @@
-var CACHE_NAME = 'yahya-web-v91';
+var CACHE_NAME = 'yahya-web-v94';
 var PRECACHE = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ var PRECACHE = [
   './announce.html',
   './announce.css',
   './announce.js',
+  './reel.html',
+  './reel.js',
   './styles.css',
   './social.css',
   './app.js',
@@ -14,11 +16,13 @@ var PRECACHE = [
   './data/social-config.js',
   './vendor/mp4-muxer.js',
   './vendor/supabase.js',
+  './vendor/qrcode.js',
   './manifest.webmanifest',
   './assets/logo.png',
   './assets/badr-logo.svg',
   './assets/icon-1024.png',
   './assets/ayah-2-183.mp3',
+  './assets/audio/dua_knowledge_reel.mp3',
   './assets/hadiths/last_words.mp3',
   './data/hadiths.json',
   './data/hadith_extras.json',
