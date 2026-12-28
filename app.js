@@ -1199,7 +1199,12 @@
 
       function buildBlocks(scale) {
         var list = [];
-        if (kind === 'dua') {
+        if (kind === 'name') {
+          list.push({ text: 'ИМЯ АЛЛАХА · № ' + item.n, font: '700 ' + Math.round(30 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(42 * scale), gap: 0, rtl: false });
+          if (item.arabic) list.push({ text: item.arabic, font: '600 ' + Math.round(96 * scale) + 'px ' + arabicFont, color: '#ffffff', lineHeight: Math.round(152 * scale), gap: Math.round(28 * scale), rtl: true });
+          if (item.name) list.push({ text: item.name, font: '700 ' + Math.round(54 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(70 * scale), gap: Math.round(20 * scale) });
+          if (item.meaning) list.push({ text: item.meaning, font: '500 ' + Math.round(42 * scale) + 'px ' + sans, color: '#f4f1ea', lineHeight: Math.round(60 * scale), gap: Math.round(18 * scale) });
+        } else if (kind === 'dua') {
           if (item.arabic) list.push({ text: item.arabic, font: '600 ' + Math.round(50 * scale) + 'px ' + arabicFont, color: '#ffffff', lineHeight: Math.round(84 * scale), gap: 0, rtl: true });
           if (item.transcription) list.push({ text: item.transcription, font: 'italic 500 ' + Math.round(30 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(44 * scale), gap: Math.round(22 * scale) });
           if (item.translation) list.push({ text: item.translation, font: '500 ' + Math.round(38 * scale) + 'px ' + sans, color: '#f4f1ea', lineHeight: Math.round(56 * scale), gap: Math.round(22 * scale) });
@@ -1825,7 +1830,7 @@
     closeShareSheet();
     var audioUrl = kind === 'dua' ? storyAudioUrl(item) : '';
     var isQuran = /^Коран/i.test(String(item.source || ''));
-    var title = kind === 'hadith' ? 'Поделиться хадисом' : (isQuran ? 'Поделиться аятом' : 'Поделиться дуа');
+    var title = kind === 'hadith' ? 'Поделиться хадисом' : (kind === 'name' ? 'Поделиться именем' : (isQuran ? 'Поделиться аятом' : 'Поделиться дуа'));
     var backdrop = document.createElement('div');
     backdrop.className = 'sheet-backdrop';
     backdrop.id = 'shareSheet';
@@ -1875,7 +1880,7 @@
   }
 
   function shareStory(kind, item) {
-    if (kind === 'dua' || kind === 'hadith') {
+    if (kind === 'dua' || kind === 'hadith' || kind === 'name') {
       openShareSheet(kind, item);
       return;
     }
@@ -1889,6 +1894,12 @@
   function communityShareText(kind, item) {
     if (kind === 'hadith') {
       return String(item.text || '') + '\n\n' + hadithSource(item.text);
+    }
+    if (kind === 'name') {
+      var nameParts = ['Имя Аллаха № ' + item.n];
+      if (item.name) nameParts.push(item.name);
+      if (item.meaning) nameParts.push(item.meaning);
+      return nameParts.join('\n\n');
     }
     var parts = [];
     if (item.translation) parts.push(item.translation);
@@ -1933,7 +1944,7 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(233,195,117,0.85)';
       ctx.font = '600 22px -apple-system, "SF Pro Text", Arial, sans-serif';
-      var eyebrow = kind === 'hadith' ? 'ХАДИС' : (/^Коран/i.test(String(item.source || '')) ? 'АЯТ ИЗ КОРАНА' : 'ДУА');
+      var eyebrow = kind === 'hadith' ? 'ХАДИС' : (kind === 'name' ? 'ИМЯ АЛЛАХА' : (/^Коран/i.test(String(item.source || '')) ? 'АЯТ ИЗ КОРАНА' : 'ДУА'));
       ctx.fillText(eyebrow, 540, 232);
 
       var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
@@ -1954,6 +1965,11 @@
             list.push({ text: item.text, font: '500 ' + Math.round(40 * scale) + 'px ' + sans, color: '#f4f1ea', lineHeight: Math.round(60 * scale), gap: 0 });
           }
           list.push({ text: hadithSource(item.text), font: '600 ' + Math.round(26 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(38 * scale), gap: Math.round(26 * scale) });
+        } else if (kind === 'name') {
+          list.push({ text: '№ ' + item.n, font: '700 ' + Math.round(28 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(38 * scale), gap: 0 });
+          if (item.arabic) list.push({ text: item.arabic, font: '600 ' + Math.round(84 * scale) + 'px ' + arabicFont, color: '#ffffff', lineHeight: Math.round(136 * scale), gap: Math.round(20 * scale), rtl: true });
+          if (item.name) list.push({ text: item.name, font: '700 ' + Math.round(48 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(62 * scale), gap: Math.round(16 * scale) });
+          if (item.meaning) list.push({ text: item.meaning, font: '500 ' + Math.round(36 * scale) + 'px ' + sans, color: '#f4f1ea', lineHeight: Math.round(52 * scale), gap: Math.round(14 * scale) });
         } else {
           if (item.arabic) list.push({ text: item.arabic, font: '600 ' + Math.round(46 * scale) + 'px ' + arabicFont, color: '#ffffff', lineHeight: Math.round(78 * scale), gap: 0, rtl: true });
           if (item.transcription) list.push({ text: item.transcription, font: 'italic 500 ' + Math.round(27 * scale) + 'px ' + sans, color: '#e9c375', lineHeight: Math.round(40 * scale), gap: Math.round(18 * scale) });
@@ -3589,6 +3605,7 @@
             '<p class="card-text muted">' + esc(nameItem.meaning || '') + '</p>' +
             '<div class="card-actions">' +
               (nameItem.audio ? listenButton('name:' + nameItem.n) : '') +
+              '<button type="button" class="btn small" data-fav-name-share="' + esc(nameItem.n) + '">' + ICONS.story + '<span>Поделиться</span></button>' +
               '<button type="button" class="icon-btn favorite-btn active" data-fav-name-remove="' + esc(nameItem.n) + '" aria-label="Убрать из избранного">' + ICONS.heartFill + '</button>' +
             '</div>' +
           '</div>';
@@ -3715,6 +3732,14 @@
           storeSet('duaFavs', favs);
         }
         renderFavoritesList();
+      });
+    }
+    var nameShares = list.querySelectorAll('[data-fav-name-share]');
+    for (var nsh = 0; nsh < nameShares.length; nsh++) {
+      nameShares[nsh].addEventListener('click', function (event) {
+        var name = findName(Number(event.currentTarget.getAttribute('data-fav-name-share')));
+        if (!name) return;
+        shareStory('name', name);
       });
     }
     var nameRemoves = list.querySelectorAll('[data-fav-name-remove]');
@@ -4673,6 +4698,7 @@
           '<p class="card-text muted">' + esc(item.meaning || '') + '</p>' +
           '<div class="card-actions">' +
             (item.audio ? listenButton('name:' + item.n) : '') +
+            '<button type="button" class="btn small" data-name-share="' + i + '">' + ICONS.story + '<span>Поделиться</span></button>' +
             '<button type="button" class="icon-btn favorite-btn' + (fav ? ' active' : '') + '" data-name-fav="' + i + '" aria-label="В избранное">' + (fav ? ICONS.heartFill : ICONS.heart) + '</button>' +
           '</div>' +
         '</div>';
@@ -4682,6 +4708,15 @@
     }
     list.innerHTML = html;
     bindListenButtons(list);
+    var nameShares = list.querySelectorAll('[data-name-share]');
+    for (var s = 0; s < nameShares.length; s++) {
+      nameShares[s].addEventListener('click', function (event) {
+        var index = Number(event.currentTarget.getAttribute('data-name-share'));
+        var name = state.names[index];
+        if (!name) return;
+        shareStory('name', name);
+      });
+    }
     var favButtons = list.querySelectorAll('[data-name-fav]');
     for (var f = 0; f < favButtons.length; f++) {
       favButtons[f].addEventListener('click', function (event) {
