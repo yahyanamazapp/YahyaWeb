@@ -319,15 +319,20 @@ create trigger social_on_auth_user
 after insert on auth.users
 for each row execute function public.social_handle_new_user();
 
--- Пол после регистрации не меняется.
+-- Пол и id после регистрации не меняются; роли is_admin/is_moderator может менять только администратор.
 create or replace function public.social_profiles_guard() returns trigger
-language plpgsql as $$
+language plpgsql security definer set search_path = public as $$
 begin
   if new.gender is distinct from old.gender then
     raise exception 'Пол нельзя изменить после регистрации';
   end if;
   if new.id is distinct from old.id then
     raise exception 'Нельзя изменить id профиля';
+  end if;
+  if new.is_admin is distinct from old.is_admin or new.is_moderator is distinct from old.is_moderator then
+    if auth.uid() is not null and not coalesce((select is_admin from public.social_profiles where id = auth.uid()), false) then
+      raise exception 'Менять роли может только администратор';
+    end if;
   end if;
   return new;
 end;
@@ -336,6 +341,21 @@ drop trigger if exists social_profiles_guard on public.social_profiles;
 create trigger social_profiles_guard
 before update on public.social_profiles
 for each row execute function public.social_profiles_guard();
+
+-- Участники подписки не меняются: одобряющий может поменять только статус заявки.
+create or replace function public.social_follows_guard() returns trigger
+language plpgsql as $$
+begin
+  if new.follower_id is distinct from old.follower_id or new.following_id is distinct from old.following_id then
+    raise exception 'Нельзя менять участников подписки';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists social_follows_guard on public.social_follows;
+create trigger social_follows_guard
+before update on public.social_follows
+for each row execute function public.social_follows_guard();
 
 -- В сообщении меняется только отметка о прочтении.
 create or replace function public.social_messages_guard() returns trigger
@@ -390,7 +410,7 @@ create policy social_profiles_select on public.social_profiles
 drop policy if exists social_profiles_insert on public.social_profiles;
 create policy social_profiles_insert on public.social_profiles
   for insert to authenticated
-  with check (auth.uid() = id);
+  with check (auth.uid() = id and not is_admin and not is_moderator);
 
 drop policy if exists social_profiles_update on public.social_profiles;
 create policy social_profiles_update on public.social_profiles
@@ -530,11 +550,10 @@ create policy social_conversations_insert on public.social_conversations
     and public.social_can_dm(auth.uid(), case when user_a = auth.uid() then user_b else user_a end)
   );
 
+-- Переписку обновляет только триггер (last_message_at) от имени владельца, поэтому
+-- политики update для участников нет: иначе один из них мог бы переписать user_a/user_b
+-- и открыть историю сообщений третьему лицу.
 drop policy if exists social_conversations_update on public.social_conversations;
-create policy social_conversations_update on public.social_conversations
-  for update to authenticated
-  using (user_a = auth.uid() or user_b = auth.uid())
-  with check (user_a = auth.uid() or user_b = auth.uid());
 
 -- Сообщения
 drop policy if exists social_messages_select on public.social_messages;
@@ -603,9 +622,12 @@ insert into storage.buckets (id, name, public)
 values ('social', 'social', true)
 on conflict (id) do update set public = true;
 
+-- Файлы открываются по публичной ссылке (bucket public), но список файлов через
+-- Storage API видит только вошедший пользователь и только свою папку.
 drop policy if exists social_media_read on storage.objects;
 create policy social_media_read on storage.objects
-  for select using (bucket_id = 'social');
+  for select to authenticated
+  using (bucket_id = 'social' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists social_media_insert on storage.objects;
 create policy social_media_insert on storage.objects
