@@ -46,26 +46,55 @@ const ffmpeg = spawn('ffmpeg', [
 ], { stdio: ['pipe', 'inherit', 'inherit'] });
 
 let ffmpegError = null;
+let ffmpegExit = null;
+await new Promise((resolve, reject) => {
+  ffmpeg.once('spawn', resolve);
+  ffmpeg.once('error', reject);
+});
 ffmpeg.on('error', (err) => { ffmpegError = err; });
+ffmpeg.on('close', (code) => { ffmpegExit = code; });
+ffmpeg.stdin.on('error', (err) => { if (!ffmpegError) ffmpegError = err; });
+
+function writeFrame(buffer) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    function finish(err) {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      ffmpeg.stdin.removeListener('error', onStdinError);
+      if (err) reject(err); else resolve();
+    }
+    function onStdinError(err) { finish(err); }
+    const timer = setInterval(() => {
+      if (ffmpegError) finish(ffmpegError);
+      else if (ffmpegExit !== null) finish(new Error('ffmpeg exited early with code ' + ffmpegExit));
+    }, 500);
+    ffmpeg.stdin.on('error', onStdinError);
+    ffmpeg.stdin.write(buffer, (err) => finish(err));
+  });
+}
 
 const started = Date.now();
 for (let i = 0; i < frames; i++) {
   if (ffmpegError) throw ffmpegError;
+  if (ffmpegExit !== null) throw new Error('ffmpeg exited early with code ' + ffmpegExit);
   const t = Math.min(i / FPS, duration - 0.001);
   const dataUrl = await page.evaluate((time) => window.__yahyaReel.frameDataUrl(time, 0.97), t);
   if (!dataUrl || dataUrl.indexOf(',') < 0) throw new Error('empty frame ' + i);
   const buffer = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
-  if (!ffmpeg.stdin.write(buffer)) {
-    await new Promise((resolve) => ffmpeg.stdin.once('drain', resolve));
-  }
-  if (i % 60 === 0 || i === frames - 1) {
+  await writeFrame(buffer);
+  if (i % 30 === 0 || i === frames - 1) {
     const elapsed = ((Date.now() - started) / 1000).toFixed(0);
     console.log('frame ' + (i + 1) + '/' + frames + ' (' + elapsed + 's)');
   }
 }
 ffmpeg.stdin.end();
 
-const code = await new Promise((resolve) => ffmpeg.on('close', resolve));
+const code = await new Promise((resolve) => {
+  if (ffmpegExit !== null) resolve(ffmpegExit);
+  else ffmpeg.once('close', resolve);
+});
 await browser.close();
 if (code !== 0) throw new Error('ffmpeg exited with ' + code);
 
