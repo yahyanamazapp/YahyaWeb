@@ -325,6 +325,9 @@
     favQuery: '',
     favMode: 'hadiths',
     helpQuery: '',
+    searchQuery: '',
+    searchResults: [],
+    searchPrevTab: 'settings',
     tasbih: storeGet('tasbih', { count: 0, target: 33 }),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -1996,6 +1999,7 @@
     if (!view) return;
     if (state.tab !== 'names') stopNameQueue();
     if (state.tab === 'settings') renderSettings(view);
+    else if (state.tab === 'search') renderSearch(view);
     else if (state.tab === 'favorites') renderFavorites(view);
     else if (state.tab === 'help') renderHelp(view);
     else if (state.tab === 'azkar') renderAzkar(view);
@@ -3444,7 +3448,7 @@
     for (var i = 0; i < QURAN_AYATS.length; i++) {
       var ayat = QURAN_AYATS[i];
       cards +=
-        '<div class="card ayat-card">' +
+        '<div class="card ayat-card" data-quran-index="' + i + '">' +
           '<p class="eyebrow">Аят из Корана</p>' +
           '<p class="ayat-arabic">' + esc(ayat.arabic) + '</p>' +
           '<p class="ayat-transcription">' + esc(ayat.transcription) + '</p>' +
@@ -4198,6 +4202,261 @@
     }
   }
 
+  // MARK: - App search
+
+  function searchFragment(text, query) {
+    var clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    var limit = 110;
+    if (clean.length <= limit) return clean;
+    var idx = query ? norm(clean).indexOf(query) : -1;
+    var start = idx > 32 ? idx - 32 : 0;
+    if (start + limit > clean.length) start = clean.length - limit;
+    if (start < 0) start = 0;
+    var piece = clean.slice(start, start + limit);
+    return (start > 0 ? '… ' : '') + piece + (start + limit < clean.length ? ' …' : '');
+  }
+
+  function searchMatchedFragment(query, fields) {
+    for (var i = 0; i < fields.length; i++) {
+      if (fields[i] && norm(fields[i]).indexOf(query) !== -1) {
+        return searchFragment(fields[i], query);
+      }
+    }
+    for (var j = 0; j < fields.length; j++) {
+      if (fields[j]) return searchFragment(fields[j], '');
+    }
+    return '';
+  }
+
+  function collectAppSearch(query) {
+    var groups = [];
+    var i;
+    var hadithItems = [];
+    for (i = 0; i < state.hadiths.length; i++) {
+      var hadith = state.hadiths[i];
+      var extra = state.extras[i];
+      var hadithSourceText = hadithSource(hadith);
+      var hadithHay = norm([
+        hadith,
+        hadithSourceText,
+        extra ? extra.arabic : '',
+        extra ? extra.transcription : '',
+        extra ? extra.note : ''
+      ].join(' '));
+      if (hadithHay.indexOf(query) === -1) continue;
+      hadithItems.push({
+        section: 'hadiths',
+        index: i,
+        fragment: searchMatchedFragment(query, [
+          hadith,
+          extra ? extra.transcription : '',
+          extra ? extra.arabic : '',
+          extra ? extra.note : ''
+        ]),
+        source: hadithSourceText
+      });
+    }
+    if (hadithItems.length) groups.push({ key: 'hadiths', title: 'Хадисы', items: hadithItems });
+
+    var duaItems = [];
+    for (i = 0; i < state.duas.length; i++) {
+      var dua = state.duas[i];
+      if (!dua || !dua.id) continue;
+      var duaHay = norm([dua.translation, dua.transcription, dua.arabic, dua.source].join(' '));
+      if (duaHay.indexOf(query) === -1) continue;
+      duaItems.push({
+        section: 'duas',
+        id: dua.id,
+        fragment: searchMatchedFragment(query, [dua.translation, dua.transcription, dua.arabic]),
+        source: dua.source || 'Дуа'
+      });
+    }
+    if (duaItems.length) groups.push({ key: 'duas', title: 'Дуа', items: duaItems });
+
+    var nameItems = [];
+    for (i = 0; i < state.names.length; i++) {
+      var nameItem = state.names[i];
+      if (!nameItem || !nameItem.n) continue;
+      var nameHay = norm([nameItem.name, nameItem.meaning, nameItem.arabic, String(nameItem.n)].join(' '));
+      if (nameHay.indexOf(query) === -1) continue;
+      nameItems.push({
+        section: 'names',
+        n: nameItem.n,
+        fragment: [nameItem.name, nameItem.meaning].filter(Boolean).join(' — '),
+        source: '99 имён Аллаха · № ' + nameItem.n
+      });
+    }
+    if (nameItems.length) groups.push({ key: 'names', title: '99 имён Аллаха', items: nameItems });
+
+    var azkarItems = [];
+    for (i = 0; i < state.azkars.length; i++) {
+      var azkar = state.azkars[i];
+      if (!azkar || !azkar.id) continue;
+      var azkarHay = norm([azkar.title, azkar.arabic, azkar.transcription, azkar.translation, azkar.source].join(' '));
+      if (azkarHay.indexOf(query) === -1) continue;
+      azkarItems.push({
+        section: 'azkar',
+        id: azkar.id,
+        fragment: searchMatchedFragment(query, [azkar.translation, azkar.transcription, azkar.title, azkar.arabic]),
+        source: azkar.source || azkar.title || 'Азкар'
+      });
+    }
+    if (azkarItems.length) groups.push({ key: 'azkar', title: 'Азкары', items: azkarItems });
+
+    var quranItems = [];
+    for (i = 0; i < QURAN_AYATS.length; i++) {
+      var ayat = QURAN_AYATS[i];
+      var ayatHay = norm([ayat.translation, ayat.transcription, ayat.arabic, ayat.source].join(' '));
+      if (ayatHay.indexOf(query) === -1) continue;
+      quranItems.push({
+        section: 'quran',
+        index: i,
+        fragment: searchMatchedFragment(query, [ayat.translation, ayat.transcription, ayat.arabic]),
+        source: ayat.source || 'Коран'
+      });
+    }
+    if (quranItems.length) groups.push({ key: 'quran', title: 'Коран', items: quranItems });
+
+    return groups;
+  }
+
+  function renderSearch(root) {
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="searchBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Поиск</h1>' +
+      '</div>' +
+      '<input id="appSearchInput" class="search-input app-search-input" type="search" placeholder="Хадисы, дуа, имена, азкары, Коран" value="' + esc(state.searchQuery) + '" autocomplete="off">' +
+      '<div id="appSearchResults" class="app-search-results"></div>';
+
+    var back = document.getElementById('searchBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = state.searchPrevTab && state.searchPrevTab !== 'search' ? state.searchPrevTab : 'settings';
+        render();
+      });
+    }
+    var input = document.getElementById('appSearchInput');
+    if (input) {
+      input.addEventListener('input', function (event) {
+        state.searchQuery = event.target.value;
+        renderAppSearchResults();
+      });
+    }
+    renderAppSearchResults();
+  }
+
+  function renderAppSearchResults() {
+    var list = document.getElementById('appSearchResults');
+    if (!list) return;
+    var query = norm(state.searchQuery);
+    if (!query) {
+      state.searchResults = [];
+      list.innerHTML = '<div class="empty">Введите слово — поищем по хадисам, дуа, именам Аллаха, азкарам и Корану.</div>';
+      return;
+    }
+    var groups = collectAppSearch(query);
+    state.searchResults = groups;
+    if (!groups.length) {
+      list.innerHTML = '<div class="empty">Ничего не найдено.</div>';
+      return;
+    }
+    var html = '';
+    for (var g = 0; g < groups.length; g++) {
+      var group = groups[g];
+      var rows = '';
+      for (var r = 0; r < group.items.length; r++) {
+        var item = group.items[r];
+        rows +=
+          '<button type="button" class="app-search-row" data-search-group="' + g + '" data-search-row="' + r + '">' +
+            '<span class="app-search-row-main">' +
+              '<span class="app-search-fragment">' + esc(item.fragment) + '</span>' +
+              '<span class="app-search-source">' + esc(item.source) + '</span>' +
+            '</span>' +
+            '<span class="app-search-arrow" aria-hidden="true">›</span>' +
+          '</button>';
+      }
+      html +=
+        '<section class="app-search-group">' +
+          '<div class="app-search-group-head">' +
+            '<span>' + esc(group.title) + '</span>' +
+            '<span class="app-search-group-count">' + group.items.length + '</span>' +
+          '</div>' +
+          '<div class="app-search-group-list">' + rows + '</div>' +
+        '</section>';
+    }
+    list.innerHTML = html;
+    var buttons = list.querySelectorAll('[data-search-group]');
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener('click', function (event) {
+        var button = event.currentTarget;
+        var group = state.searchResults[Number(button.getAttribute('data-search-group'))];
+        if (!group) return;
+        openAppSearchResult(group.items[Number(button.getAttribute('data-search-row'))]);
+      });
+    }
+  }
+
+  function openAppSearchResult(result) {
+    if (!result) return;
+    state.prevTab = 'search';
+    if (result.section === 'hadiths') {
+      state.hadithQuery = '';
+      state.hadithFavOnly = false;
+      state.tab = 'hadiths';
+    } else if (result.section === 'duas') {
+      state.duaQuery = '';
+      state.duaFavOnly = false;
+      state.tab = 'duas';
+    } else if (result.section === 'names') {
+      state.namesQuery = '';
+      state.namesFavOnly = false;
+      state.tab = 'names';
+    } else if (result.section === 'azkar') {
+      var azkar = findAzkar(result.id);
+      if (azkar && (azkar.period === 'morning' || azkar.period === 'evening')) {
+        state.azkarPeriod = azkar.period;
+      }
+      state.tab = 'azkar';
+    } else if (result.section === 'quran') {
+      state.tab = 'quran';
+    } else {
+      return;
+    }
+    render();
+    scrollToSearchHit(result);
+  }
+
+  function scrollToSearchHit(result) {
+    var containerId = '';
+    var attr = '';
+    var value = '';
+    if (result.section === 'hadiths') { containerId = 'hadithList'; attr = 'data-index'; value = result.index; }
+    else if (result.section === 'duas') { containerId = 'duaList'; attr = 'data-dua'; value = result.id; }
+    else if (result.section === 'names') { containerId = 'namesList'; attr = 'data-name-n'; value = result.n; }
+    else if (result.section === 'azkar') { containerId = 'azkarList'; attr = 'data-azkar-card'; value = result.id; }
+    else if (result.section === 'quran') { containerId = 'quranList'; attr = 'data-quran-index'; value = result.index; }
+    else return;
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var cards = container.querySelectorAll('[' + attr + ']');
+    var target = null;
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].getAttribute(attr) === String(value)) {
+        target = cards[i];
+        break;
+      }
+    }
+    if (!target) return;
+    target.classList.add('search-hit');
+    try {
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } catch (e) {}
+  }
+
   // MARK: - Settings
 
   function renderSettings(root) {
@@ -4304,6 +4563,9 @@
       '<div class="card">' +
         '<p class="eyebrow">Намаз</p>' +
         '<div class="settings-group">' +
+          '<button type="button" class="settings-row" id="settingsSearch">' +
+            '<span>Поиск по приложению</span><span class="value">›</span>' +
+          '</button>' +
           '<button type="button" class="settings-row" id="settingsCity">' +
             '<span>Город для намаза</span><span class="value">' + esc(city.name) + ' ›</span>' +
           '</button>' +
@@ -4408,6 +4670,14 @@
     if (back) {
       back.addEventListener('click', function () {
         state.tab = state.prevTab || 'prayer';
+        render();
+      });
+    }
+    var searchRow = document.getElementById('settingsSearch');
+    if (searchRow) {
+      searchRow.addEventListener('click', function () {
+        state.searchPrevTab = 'settings';
+        state.tab = 'search';
         render();
       });
     }
