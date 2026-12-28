@@ -209,12 +209,83 @@ language sql stable security definer set search_path = public as $$
   );
 $$;
 
+-- Групповой чат — это запись social_posts с текстом, начинающимся на [[group]];
+-- его участники и сообщения лежат в social_comments с метками [[gmember]], [[gleave]] и [[gmsg]].
+create or replace function public.social_is_group_post(post uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select text like '[[group]]%' from public.social_posts where id = post), false);
+$$;
+
+-- Участник группы: создатель (пока не вышел) или тот, кого добавили после его последнего выхода.
+create or replace function public.social_is_group_member(gid uuid, uid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.social_posts p
+    where p.id = gid
+      and p.text like '[[group]]%'
+      and uid is not null
+      and (
+        (
+          p.author_id = uid
+          and not exists (
+            select 1 from public.social_comments l
+            where l.post_id = p.id and l.author_id = uid and l.text like '[[gleave]]%'
+          )
+        )
+        or exists (
+          select 1 from public.social_comments m
+          where m.post_id = p.id
+            and m.text = '[[gmember]]' || uid::text
+            and m.created_at > coalesce(
+              (select max(l2.created_at) from public.social_comments l2
+                where l2.post_id = p.id and l2.author_id = uid and l2.text like '[[gleave]]%'),
+              '-infinity'::timestamptz
+            )
+        )
+      )
+  );
+$$;
+
+-- История «только для близких друзей»: список id записан в тексте после \n[[close:...]].
+create or replace function public.social_story_close_allows(story_text text, viewer uuid) returns boolean
+language plpgsql immutable as $$
+declare
+  marker constant text := E'\n[[close:';
+  start_pos int;
+  close_ids text;
+begin
+  if story_text is null then return false; end if;
+  start_pos := position(marker in story_text);
+  if start_pos = 0 then return true; end if;
+  if viewer is null then return false; end if;
+  close_ids := split_part(substring(story_text from start_pos + length(marker)), ']]', 1);
+  return (',' || close_ids || ',') like ('%,' || viewer::text || ',%');
+end;
+$$;
+
 create or replace function public.social_can_view_post(post uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.social_posts p
     where p.id = post
-      and public.social_can_view_author(auth.uid(), p.author_id)
+      and (
+        case
+          when p.text like '[[group]]%' then
+            public.social_is_group_member(p.id, auth.uid()) or public.social_is_staff(auth.uid())
+          when p.text like '[[story]]%' then
+            public.social_can_view_author(auth.uid(), p.author_id)
+            and (
+              auth.uid() = p.author_id
+              or public.social_is_staff(auth.uid())
+              or (
+                public.social_follows(auth.uid(), p.author_id)
+                and public.social_story_close_allows(p.text, auth.uid())
+              )
+            )
+          else
+            public.social_can_view_author(auth.uid(), p.author_id)
+        end
+      )
   );
 $$;
 
@@ -418,11 +489,12 @@ create policy social_profiles_update on public.social_profiles
   using (auth.uid() = id or public.social_is_admin(auth.uid()))
   with check (auth.uid() = id or public.social_is_admin(auth.uid()));
 
--- Записи: видны по настройке видимости автора.
+-- Записи: обычные — по видимости автора; групповые — только участникам и модерации;
+-- истории — подписчикам и близким друзьям, если история отмечена «только для близких».
 drop policy if exists social_posts_select on public.social_posts;
 create policy social_posts_select on public.social_posts
   for select to authenticated
-  using (public.social_can_view_author(auth.uid(), author_id));
+  using (public.social_can_view_post(id));
 
 drop policy if exists social_posts_insert on public.social_posts;
 create policy social_posts_insert on public.social_posts
@@ -466,12 +538,26 @@ create policy social_likes_delete on public.social_likes
 drop policy if exists social_comments_select on public.social_comments;
 create policy social_comments_select on public.social_comments
   for select to authenticated
-  using (public.social_can_view_post(post_id));
+  using (
+    public.social_can_view_post(post_id)
+    or (
+      public.social_is_group_post(post_id)
+      and (author_id = auth.uid() or public.social_is_staff(auth.uid()))
+    )
+  );
 
 drop policy if exists social_comments_insert on public.social_comments;
 create policy social_comments_insert on public.social_comments
   for insert to authenticated
-  with check (author_id = auth.uid() and public.social_can_view_post(post_id));
+  with check (
+    author_id = auth.uid()
+    and public.social_can_view_post(post_id)
+    and (
+      not public.social_is_group_post(post_id)
+      or social_comments.text not like '[[gmember]]%'
+      or public.social_post_author_id(post_id) = auth.uid()
+    )
+  );
 
 drop policy if exists social_comments_delete on public.social_comments;
 create policy social_comments_delete on public.social_comments
@@ -596,6 +682,9 @@ revoke all on function public.social_in_conversation(uuid) from public;
 revoke all on function public.social_message_reported(uuid) from public;
 revoke all on function public.social_can_message(uuid, uuid) from public;
 revoke all on function public.social_delete_me() from public;
+revoke all on function public.social_is_group_post(uuid) from public;
+revoke all on function public.social_is_group_member(uuid, uuid) from public;
+revoke all on function public.social_story_close_allows(text, uuid) from public;
 
 grant execute on function public.social_blocked(uuid, uuid) to authenticated;
 grant execute on function public.social_blocked_by(uuid, uuid) to authenticated;
@@ -614,6 +703,9 @@ grant execute on function public.social_in_conversation(uuid) to authenticated;
 grant execute on function public.social_message_reported(uuid) to authenticated;
 grant execute on function public.social_can_message(uuid, uuid) to authenticated;
 grant execute on function public.social_delete_me() to authenticated;
+grant execute on function public.social_is_group_post(uuid) to authenticated;
+grant execute on function public.social_is_group_member(uuid, uuid) to authenticated;
+grant execute on function public.social_story_close_allows(text, uuid) to authenticated;
 grant execute on function public.social_nick_taken(text) to anon, authenticated;
 
 -- ─── Хранилище фотографий ───────────────────────────────────────────────────

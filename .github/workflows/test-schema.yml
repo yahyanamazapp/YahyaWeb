@@ -1,0 +1,75 @@
+name: Test Supabase RLS
+
+on:
+  push:
+    paths:
+      - '.github/workflows/test-schema.yml'
+      - 'supabase/schema.sql'
+      - '.github/rls_test.sql'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install psql
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Stub Supabase schemas
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create schema if not exists auth;
+          create table auth.users (
+            id uuid primary key,
+            raw_user_meta_data jsonb default '{}'::jsonb,
+            created_at timestamptz default now()
+          );
+          create or replace function auth.uid() returns uuid language sql stable as $$
+            select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $$;
+          create schema if not exists storage;
+          create table storage.buckets (id text primary key, name text, public boolean default false);
+          create table storage.objects (
+            id uuid primary key default gen_random_uuid(),
+            bucket_id text,
+            name text,
+            owner uuid,
+            created_at timestamptz default now()
+          );
+          create or replace function storage.foldername(name text) returns text[] language sql immutable as $$
+            select string_to_array(name, '/')
+          $$;
+          SQL
+      - name: Apply schema
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 -f supabase/schema.sql
+      - name: Grant Supabase-style privileges
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 <<'SQL'
+          grant usage on schema public to anon, authenticated;
+          grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+          grant usage, select on all sequences in schema public to anon, authenticated;
+          SQL
+      - name: Run RLS tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 -f .github/rls_test.sql
