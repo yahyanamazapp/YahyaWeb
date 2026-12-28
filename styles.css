@@ -1148,6 +1148,41 @@ a.icon-btn {
   padding-top: 8px;
 }
 
+.tasbih-chips {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+}
+
+.tasbih-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.tasbih-chip {
+  flex: none;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tasbih-chip.active {
+  background: var(--gold-soft);
+  border-color: rgba(233, 195, 117, 0.5);
+  color: var(--gold);
+}
+
 .tasbih-circle {
   position: relative;
   width: 260px;

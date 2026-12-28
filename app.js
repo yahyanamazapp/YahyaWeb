@@ -153,6 +153,13 @@
   var RING_LENGTH = 2 * Math.PI * RING_RADIUS;
   var TASBIH_RADIUS = 118;
   var TASBIH_LENGTH = 2 * Math.PI * TASBIH_RADIUS;
+  var TASBIH_PHRASES = [
+    { id: 'subhanallah', label: 'Субхана-Ллах' },
+    { id: 'alhamdulillah', label: 'Аль-хамду ли-Ллях' },
+    { id: 'allahuakbar', label: 'Аллаху Акбар' },
+    { id: 'lailahaillallah', label: 'Ля иляха илля-Ллах' },
+    { id: 'astaghfirullah', label: 'Астагфиру-Ллах' }
+  ];
 
   var FALLBACK_HADITHS = [
     'Поистине, дела оцениваются по намерениям, и каждому человеку достанется лишь то, что он намеревался обрести.',
@@ -341,7 +348,7 @@
     quranFontSize: storeGet('quranFontSize', 30),
     quranReciter: storeGet('quranReciter', 'Alafasy_128kbps'),
     quranLastRead: storeGet('quranLastRead', null),
-    tasbih: storeGet('tasbih', { count: 0, target: 33 }),
+    tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
     azkarPeriod: 'morning',
@@ -3414,34 +3421,100 @@
     toast('Сохранено');
   }
 
+  function tasbihDefaultState() {
+    var phrases = {};
+    for (var i = 0; i < TASBIH_PHRASES.length; i++) {
+      phrases[TASBIH_PHRASES[i].id] = { count: 0, target: 33 };
+    }
+    return { phrase: TASBIH_PHRASES[0].id, phrases: phrases, chain: false, chainCount: 0 };
+  }
+
+  function normalizeTasbih(value) {
+    var result = tasbihDefaultState();
+    if (!value || typeof value !== 'object') return result;
+    if (!value.phrases && (typeof value.count === 'number' || typeof value.target === 'number')) {
+      var legacyTarget = Number(value.target);
+      var legacyCount = Math.max(0, Math.floor(Number(value.count) || 0));
+      if (legacyTarget === 100) {
+        result.chain = true;
+        result.chainCount = legacyCount >= 100 ? 0 : legacyCount;
+      } else {
+        result.phrases[result.phrase] = { count: legacyCount, target: legacyTarget === 99 ? 99 : 33 };
+      }
+      return result;
+    }
+    if (typeof value.phrase === 'string' && result.phrases[value.phrase]) {
+      result.phrase = value.phrase;
+    }
+    if (value.phrases && typeof value.phrases === 'object') {
+      for (var i = 0; i < TASBIH_PHRASES.length; i++) {
+        var id = TASBIH_PHRASES[i].id;
+        var src = value.phrases[id];
+        if (!src || typeof src !== 'object') continue;
+        result.phrases[id] = {
+          count: Math.max(0, Math.floor(Number(src.count) || 0)),
+          target: Number(src.target) === 99 ? 99 : 33
+        };
+      }
+    }
+    result.chain = !!value.chain;
+    result.chainCount = Math.max(0, Math.floor(Number(value.chainCount) || 0));
+    if (result.chainCount >= 100) result.chainCount = 0;
+    return result;
+  }
+
+  function tasbihPhraseLabel(id) {
+    for (var i = 0; i < TASBIH_PHRASES.length; i++) {
+      if (TASBIH_PHRASES[i].id === id) return TASBIH_PHRASES[i].label;
+    }
+    return TASBIH_PHRASES[0].label;
+  }
+
+  function tasbihCurrent() {
+    var id = state.tasbih.phrase;
+    if (!state.tasbih.phrases || !state.tasbih.phrases[id]) id = TASBIH_PHRASES[0].id;
+    var entry = state.tasbih.phrases[id];
+    return {
+      id: id,
+      label: tasbihPhraseLabel(id),
+      count: Math.max(0, Number(entry.count) || 0),
+      target: Number(entry.target) === 99 ? 99 : 33
+    };
+  }
+
   function tasbihChainState(count) {
     var sizes = [33, 33, 34];
     var offsets = [0, 33, 66];
-    var names = ['Субхана-Ллах', 'Альхамдулиллях', 'Аллаху Акбар'];
+    var ids = [TASBIH_PHRASES[0].id, TASBIH_PHRASES[1].id, TASBIH_PHRASES[2].id];
     var phase = count < 33 ? 0 : (count < 66 ? 1 : 2);
     return {
       phase: phase,
+      phraseId: ids[phase],
       shown: count - offsets[phase],
-      phrase: names[phase],
+      phrase: tasbihPhraseLabel(ids[phase]),
       total: sizes[phase]
     };
   }
 
   function updateTasbihDom() {
-    var storedTarget = Number(state.tasbih.target);
-    var goal = storedTarget === 99 ? 99 : (storedTarget === 100 ? 100 : 33);
-    var count = Math.max(0, Number(state.tasbih.count) || 0);
-    var chain = goal === 100;
-    var data = chain ? tasbihChainState(count) : null;
-    var shown = chain ? data.shown : count;
-    var phrase = chain ? data.phrase : 'Субхана-Ллах';
-    var frac = chain ? data.shown / data.total : Math.min(1, count / goal);
+    var chain = !!state.tasbih.chain;
+    var chainCount = Math.max(0, Number(state.tasbih.chainCount) || 0);
+    var data = chain ? tasbihChainState(chainCount) : null;
+    var current = chain ? null : tasbihCurrent();
+    var shown = chain ? data.shown : current.count;
+    var phrase = chain ? data.phrase : current.label;
+    var frac = chain ? data.shown / data.total : Math.min(1, current.count / current.target);
+    var activeId = chain ? data.phraseId : current.id;
     var countEl = document.getElementById('tasbihCount');
     if (countEl) countEl.textContent = String(shown);
     var phraseEl = document.getElementById('tasbihPhrase');
     if (phraseEl) phraseEl.textContent = phrase;
     var ring = document.getElementById('tasbihRing');
     if (ring) ring.style.strokeDashoffset = String(TASBIH_LENGTH * (1 - Math.max(0, Math.min(1, frac))));
+    var chips = document.querySelectorAll('#tasbihChips [data-tasbih-phrase]');
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].classList.toggle('active', chips[c].getAttribute('data-tasbih-phrase') === activeId);
+    }
     if (chain) {
       var phases = document.querySelectorAll('#tasbihPhases [data-phase]');
       for (var i = 0; i < phases.length; i++) {
@@ -3451,16 +3524,25 @@
   }
 
   function renderTasbih(root) {
-    var storedTarget = Number(state.tasbih.target);
-    var target = storedTarget === 99 ? 99 : (storedTarget === 100 ? 100 : 33);
-    var count = Math.max(0, Number(state.tasbih.count) || 0);
-    var chain = target === 100;
-    if (chain && count >= 100) count = 0;
-    state.tasbih = { count: count, target: target };
-    var data = chain ? tasbihChainState(count) : null;
+    state.tasbih = normalizeTasbih(state.tasbih);
+    var chain = !!state.tasbih.chain;
+    var chainCount = Math.max(0, Number(state.tasbih.chainCount) || 0);
+    if (chain && chainCount >= 100) chainCount = 0;
+    state.tasbih.chainCount = chainCount;
+    var current = tasbihCurrent();
+    var target = current.target;
+    var count = current.count;
+    var data = chain ? tasbihChainState(chainCount) : null;
     var shown = chain ? data.shown : count;
-    var phrase = chain ? data.phrase : 'Субхана-Ллах';
+    var phrase = chain ? data.phrase : current.label;
     var frac = chain ? data.shown / data.total : Math.min(1, count / target);
+    var activeId = chain ? data.phraseId : current.id;
+    var segmentTarget = chain ? 0 : target;
+    var chipsHtml = '';
+    for (var t = 0; t < TASBIH_PHRASES.length; t++) {
+      var chip = TASBIH_PHRASES[t];
+      chipsHtml += '<button type="button" class="tasbih-chip' + (chip.id === activeId ? ' active' : '') + '" data-tasbih-phrase="' + esc(chip.id) + '">' + esc(chip.label) + '</button>';
+    }
     var phasesHtml = '';
     if (chain) {
       var sizes = [33, 33, 34];
@@ -3473,9 +3555,10 @@
     }
     root.innerHTML =
       '<div class="tasbih-wrap">' +
+        '<div class="tasbih-chips" id="tasbihChips">' + chipsHtml + '</div>' +
         '<div class="segmented">' +
-          '<button type="button" data-target="33" class="' + (target === 33 ? 'active' : '') + '">33</button>' +
-          '<button type="button" data-target="99" class="' + (target === 99 ? 'active' : '') + '">99</button>' +
+          '<button type="button" data-target="33" class="' + (segmentTarget === 33 ? 'active' : '') + '">33</button>' +
+          '<button type="button" data-target="99" class="' + (segmentTarget === 99 ? 'active' : '') + '">99</button>' +
         '</div>' +
         '<button type="button" class="tasbih-circle" id="tasbihTap" aria-label="Увеличить счёт">' +
           '<svg class="tasbih-ring" viewBox="0 0 260 260" aria-hidden="true">' +
@@ -3494,16 +3577,18 @@
 
     var tap = document.getElementById('tasbihTap');
     tap.addEventListener('click', function () {
-      if (state.tasbih.target === 100) {
-        var next = state.tasbih.count + 1;
+      if (state.tasbih.chain) {
+        var next = state.tasbih.chainCount + 1;
         if (next >= 100) next = 0;
-        state.tasbih.count = next;
+        state.tasbih.chainCount = next;
         if (next === 0 || next === 33 || next === 66) {
           if (navigator.vibrate) navigator.vibrate(60);
         }
       } else {
-        state.tasbih.count += 1;
-        if (state.tasbih.count === state.tasbih.target) {
+        var cur = tasbihCurrent();
+        var entry = state.tasbih.phrases[cur.id];
+        entry.count += 1;
+        if (entry.count === entry.target) {
           if (navigator.vibrate) navigator.vibrate(60);
         }
       }
@@ -3513,7 +3598,12 @@
 
     var reset = document.getElementById('tasbihReset');
     reset.addEventListener('click', function () {
-      state.tasbih.count = 0;
+      if (state.tasbih.chain) {
+        state.tasbih.chainCount = 0;
+      } else {
+        var cur = tasbihCurrent();
+        state.tasbih.phrases[cur.id].count = 0;
+      }
       storeSet('tasbih', state.tasbih);
       render();
     });
@@ -3521,8 +3611,20 @@
     var afterBtn = document.getElementById('tasbihAfterBtn');
     if (afterBtn) {
       afterBtn.addEventListener('click', function () {
-        state.tasbih.target = 100;
-        state.tasbih.count = 0;
+        state.tasbih.chain = true;
+        state.tasbih.chainCount = 0;
+        storeSet('tasbih', state.tasbih);
+        render();
+      });
+    }
+
+    var phraseButtons = root.querySelectorAll('[data-tasbih-phrase]');
+    for (var b = 0; b < phraseButtons.length; b++) {
+      phraseButtons[b].addEventListener('click', function (event) {
+        var id = event.currentTarget.getAttribute('data-tasbih-phrase');
+        if (!id || !state.tasbih.phrases[id]) return;
+        state.tasbih.phrase = id;
+        state.tasbih.chain = false;
         storeSet('tasbih', state.tasbih);
         render();
       });
@@ -3532,7 +3634,9 @@
     for (var i = 0; i < choices.length; i++) {
       choices[i].addEventListener('click', function (event) {
         var value = Number(event.currentTarget.getAttribute('data-target'));
-        state.tasbih.target = value === 99 ? 99 : 33;
+        var cur = tasbihCurrent();
+        state.tasbih.phrases[cur.id].target = value === 99 ? 99 : 33;
+        state.tasbih.chain = false;
         storeSet('tasbih', state.tasbih);
         render();
       });
@@ -5924,8 +6028,6 @@
   }
 
   function exportData() {
-    var targetRaw = Number(state.tasbih.target);
-    var target = targetRaw === 100 ? 100 : (targetRaw === 99 ? 99 : 33);
     var data = {
       app: 'yahya-web',
       version: 1,
@@ -5935,10 +6037,7 @@
       gender: state.gender || '',
       hadithFavs: getHadithFavs(),
       duaFavs: getDuaFavs(),
-      tasbih: {
-        count: Math.max(0, Number(state.tasbih.count) || 0),
-        target: target
-      }
+      tasbih: normalizeTasbih(state.tasbih)
     };
     try {
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -6007,10 +6106,7 @@
           storeSet('duaFavs', duas);
         }
         if (data.tasbih && typeof data.tasbih === 'object') {
-          var count = Math.max(0, Number(data.tasbih.count) || 0);
-          var targetRaw = Number(data.tasbih.target);
-          var target = targetRaw === 100 ? 100 : (targetRaw === 99 ? 99 : 33);
-          state.tasbih = { count: count, target: target };
+          state.tasbih = normalizeTasbih(data.tasbih);
           storeSet('tasbih', state.tasbih);
         }
         if (reloadSchedule) {
