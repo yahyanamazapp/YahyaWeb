@@ -1,4 +1,4 @@
-var CACHE_NAME = 'yahya-web-v85';
+var CACHE_NAME = 'yahya-web-v86';
 var PRECACHE = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ var PRECACHE = [
   './data/hadiths.json',
   './data/hadith_extras.json',
   './data/duas.json',
+  './data/names.json',
   './data/sponsors.json',
   './data/azkar.json'
 ];

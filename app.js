@@ -312,6 +312,8 @@
     duaQuery: '',
     duaFavOnly: false,
     expandedDuas: {},
+    names: [],
+    namesQuery: '',
     favQuery: '',
     favMode: 'hadiths',
     helpQuery: '',
@@ -344,6 +346,10 @@
     return String(value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
+  }
+
+  function escBr(value) {
+    return esc(value).replace(/\n/g, '<br>');
   }
 
   function norm(value) {
@@ -970,6 +976,12 @@
       if (!dua) return;
       var urls = dua.audio ? [dua.audio] : quranAyahUrls(dua.source);
       if (urls.length) playAudioQueue(key, urls);
+      return;
+    }
+    if (key.indexOf('name:') === 0) {
+      var nameItem = findName(Number(key.slice(5)));
+      if (!nameItem || !nameItem.audio) return;
+      playAudioQueue(key, [nameItem.audio]);
       return;
     }
     if (key.indexOf('hadith:') === 0) {
@@ -1949,6 +1961,7 @@
     else if (state.tab === 'help') renderHelp(view);
     else if (state.tab === 'azkar') renderAzkar(view);
     else if (state.tab === 'quran') renderQuran(view);
+    else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'month') renderMonth(view);
     else if (state.tab === 'prayer') renderPrayer(view);
     else if (state.tab === 'qibla') renderQibla(view);
@@ -2775,11 +2788,11 @@
     if (dua.transcription) {
       hint = expanded
         ? '<span class="transcription-label">Как читать</span>' +
-          '<span class="transcription" style="display:block">' + esc(dua.transcription) + '</span>'
+          '<span class="transcription" style="display:block">' + escBr(dua.transcription) + '</span>'
         : '<span class="transcription-hint">Нажмите, чтобы прочитать транскрипцию</span>';
     }
     return '<button type="button" class="dua-toggle" data-dua-toggle="' + esc(dua.id) + '" aria-expanded="' + (expanded ? 'true' : 'false') + '">' +
-      '<span class="arabic">' + esc(dua.arabic || '') + '</span>' +
+      '<span class="arabic">' + escBr(dua.arabic || '') + '</span>' +
       hint +
       '</button>';
   }
@@ -2811,7 +2824,7 @@
       html +=
         '<div class="card" data-dua="' + esc(dua.id) + '">' +
           duaToggleHtml(dua) +
-          '<p class="card-text">' + esc(dua.translation || '') + '</p>' +
+          '<p class="card-text">' + escBr(dua.translation || '') + '</p>' +
           (dua.source ? '<p class="card-source">' + esc(dua.source) + '</p>' : '') +
           '<div class="card-actions">' +
             (duaHasAudio(dua) ? listenButton('dua:' + dua.id) : '') +
@@ -3175,6 +3188,73 @@
     }
   }
 
+  // MARK: - 99 names screen
+
+  function findName(n) {
+    for (var i = 0; i < state.names.length; i++) {
+      if (state.names[i] && Number(state.names[i].n) === Number(n)) return state.names[i];
+    }
+    return null;
+  }
+
+  function renderNames(root) {
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="namesBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>99 имён Аллаха</h1>' +
+      '</div>' +
+      '<div class="search-bar">' +
+        '<input id="namesSearch" class="search-input" type="search" placeholder="Поиск по именам" value="' + esc(state.namesQuery) + '" autocomplete="off">' +
+      '</div>' +
+      '<div id="namesList" class="list"></div>';
+
+    var back = document.getElementById('namesBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = state.prevTab || 'settings';
+        render();
+      });
+    }
+    var search = document.getElementById('namesSearch');
+    if (search) {
+      search.addEventListener('input', function (event) {
+        state.namesQuery = event.target.value;
+        renderNamesList();
+      });
+    }
+    renderNamesList();
+  }
+
+  function renderNamesList() {
+    var list = document.getElementById('namesList');
+    if (!list) return;
+    var query = norm(state.namesQuery);
+    var html = '';
+    for (var i = 0; i < state.names.length; i++) {
+      var item = state.names[i];
+      if (!item || !item.n) continue;
+      var haystack = norm([item.name, item.meaning, item.arabic, String(item.n)].join(' '));
+      if (query && haystack.indexOf(query) === -1) continue;
+      html +=
+        '<div class="card name-card">' +
+          '<div class="name-head">' +
+            '<span class="name-number">' + esc(item.n) + '</span>' +
+            '<span class="arabic name-arabic">' + esc(item.arabic || '') + '</span>' +
+          '</div>' +
+          '<p class="name-title">' + esc(item.name || '') + '</p>' +
+          '<p class="card-text muted">' + esc(item.meaning || '') + '</p>' +
+          '<div class="card-actions">' +
+            (item.audio ? listenButton('name:' + item.n) : '') +
+          '</div>' +
+        '</div>';
+    }
+    if (!html) html = '<div class="empty">Ничего не найдено.</div>';
+    list.innerHTML = html;
+    bindListenButtons(list);
+  }
+
   // MARK: - Azkar screen
 
   function azkarForPeriod(period) {
@@ -3432,6 +3512,11 @@
       tab: 'quran'
     },
     {
+      title: '99 имён Аллаха',
+      description: 'Все 99 имён Аллаха с арабским написанием, переводом и озвучкой каждого имени.',
+      tab: 'names'
+    },
+    {
       title: 'Тасбих',
       description: 'Счётчик зикра с целью 33, 99 и режимом «После намаза · 33 / 33 / 34».',
       tab: 'tasbih'
@@ -3647,6 +3732,9 @@
           '<button type="button" class="settings-row" id="settingsQuran">' +
             '<span>Коран</span><span class="value">›</span>' +
           '</button>' +
+          '<button type="button" class="settings-row" id="settingsNames">' +
+            '<span>99 имён Аллаха</span><span class="value">›</span>' +
+          '</button>' +
         '</div>' +
       '</div>' +
       '<div class="card">' +
@@ -3763,6 +3851,14 @@
       quranRow.addEventListener('click', function () {
         state.prevTab = 'settings';
         state.tab = 'quran';
+        render();
+      });
+    }
+    var namesRow = document.getElementById('settingsNames');
+    if (namesRow) {
+      namesRow.addEventListener('click', function () {
+        state.prevTab = 'settings';
+        state.tab = 'names';
         render();
       });
     }
@@ -4500,6 +4596,7 @@
       fetchJson('data/hadiths.json', FALLBACK_HADITHS),
       fetchJson('data/hadith_extras.json', []),
       fetchJson('data/duas.json', []),
+      fetchJson('data/names.json', []),
       fetchJson('data/sponsors.json', FALLBACK_SPONSORS),
       fetchJson('data/azkar.json', [])
     ]).then(function (results) {
@@ -4519,13 +4616,17 @@
       state.extras = map;
       var duas = results[2];
       state.duas = Array.isArray(duas) ? duas : [];
-      var sponsors = results[3];
+      var names = results[3];
+      state.names = Array.isArray(names) ? names.filter(function (item) {
+        return item && Number(item.n) > 0 && item.name;
+      }) : [];
+      var sponsors = results[4];
       if (Array.isArray(sponsors)) {
         state.sponsors = sponsors.filter(function (item) {
           return item && typeof item.name === 'string' && item.name && Array.isArray(item.links);
         });
       }
-      var azkars = results[4];
+      var azkars = results[5];
       state.azkars = Array.isArray(azkars) ? azkars.filter(function (item) {
         return item && typeof item.id === 'string' && item.id && item.arabic && item.transcription && Number(item.count) > 0;
       }).map(function (item) {

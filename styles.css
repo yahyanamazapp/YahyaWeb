@@ -588,6 +588,40 @@ a.icon-btn {
   color: var(--gold);
 }
 
+/* 99 names cards */
+.name-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.name-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(233, 195, 117, 0.45);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.name-arabic {
+  margin: 0;
+  flex: 1;
+}
+
+.name-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+}
+
 .card-actions {
   display: flex;
   align-items: center;
