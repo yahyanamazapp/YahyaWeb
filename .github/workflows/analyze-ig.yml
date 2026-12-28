@@ -1,0 +1,62 @@
+name: Analyze Instagram reels
+
+on:
+  push:
+    paths:
+      - '.github/workflows/analyze-ig.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m pip install --quiet yt-dlp
+      - name: Download
+        run: |
+          mkdir -p _raw _tmp
+          python3 - <<'PY'
+          import subprocess
+          items = {
+            'father': 'https://www.instagram.com/reel/DgfPcQRP_0R/',
+            'newdua': 'https://www.instagram.com/reel/DgTNqOYO-fA/',
+            'names99': 'https://www.instagram.com/reel/DfRial_oitT/',
+          }
+          for name, url in items.items():
+              r = subprocess.run(['yt-dlp','--no-warnings','--no-playlist','-o',f'_raw/{name}.%(ext)s',url], capture_output=True, text=True)
+              print(name, r.returncode)
+          PY
+          ls -lh _raw
+      - name: Analyze
+        run: |
+          python3 - <<'PY'
+          import subprocess, glob, os, json
+          for f in sorted(glob.glob('_raw/*')):
+              if not os.path.isfile(f): continue
+              name = os.path.splitext(os.path.basename(f))[0]
+              out = subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','json',f], text=True)
+              dur = float(json.loads(out)['format']['duration'])
+              print(name, 'duration', dur)
+              if name in ('father', 'newdua'):
+                  subprocess.run(['ffmpeg','-y','-i',f,'-vf','fps=1/2,scale=360:-1,tile=4x4','-frames:v','12',f'_tmp/{name}_sheet_%02d.jpg'])
+              if name == 'names99':
+                  r = subprocess.run(['ffmpeg','-hide_banner','-i',f,'-af','silencedetect=noise=-35dB:d=0.12','-f','null','-'], capture_output=True, text=True)
+                  lines = [ln for ln in r.stderr.splitlines() if 'silence_' in ln]
+                  open('_tmp/names_silence.txt','w').write(('\n'.join(lines) + '\n') if lines else 'no silence lines\n')
+          PY
+          ls -lh _tmp | head -80
+      - name: Commit analysis
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _tmp/father_sheet_*.jpg _tmp/newdua_sheet_*.jpg _tmp/names_silence.txt
+          git commit -m "Add reel contact sheets and 99 names silence analysis" || true
+          git push
