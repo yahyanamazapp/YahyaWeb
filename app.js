@@ -982,6 +982,7 @@
       stopAudio();
       return;
     }
+    stopNameQueue();
     stopAudio();
     if (key.indexOf('ayat:') === 0) {
       var featured = findQuranAyah(key);
@@ -1981,6 +1982,7 @@
     if (favoritesButton) favoritesButton.classList.toggle('active', state.tab === 'favorites');
     var view = document.getElementById('view');
     if (!view) return;
+    if (state.tab !== 'names') stopNameQueue();
     if (state.tab === 'settings') renderSettings(view);
     else if (state.tab === 'favorites') renderFavorites(view);
     else if (state.tab === 'help') renderHelp(view);
@@ -3275,6 +3277,89 @@
     return null;
   }
 
+  var nameQueueState = { active: false, index: -1, el: null };
+
+  function namesWithAudio() {
+    var out = [];
+    for (var i = 0; i < state.names.length; i++) {
+      var item = state.names[i];
+      if (item && item.n && item.audio) out.push(item);
+    }
+    return out;
+  }
+
+  function updateNamesListenAllButton() {
+    var btn = document.getElementById('namesListenAllBtn');
+    if (!btn) return;
+    var active = nameQueueState.active;
+    btn.classList.toggle('active', active);
+    btn.innerHTML = (active ? ICONS.stop : ICONS.play) + '<span>' + (active ? 'Стоп' : 'Слушать все') + '</span>';
+  }
+
+  function highlightNameCard(n, scroll) {
+    var cards = document.querySelectorAll('#namesList .name-card');
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var match = Number(card.getAttribute('data-name-n')) === Number(n);
+      card.classList.toggle('playing', match);
+      if (match && scroll && card.scrollIntoView) {
+        try {
+          card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch (e) {
+          card.scrollIntoView();
+        }
+      }
+    }
+  }
+
+  function stopNameQueue() {
+    if (nameQueueState.el) {
+      try {
+        nameQueueState.el.pause();
+      } catch (e) {}
+      nameQueueState.el.onended = null;
+      nameQueueState.el.onerror = null;
+      nameQueueState.el = null;
+    }
+    nameQueueState.active = false;
+    nameQueueState.index = -1;
+    highlightNameCard(-1, false);
+    updateNamesListenAllButton();
+  }
+
+  function playNameQueueAt(index) {
+    var items = namesWithAudio();
+    if (!nameQueueState.active) return;
+    if (index >= items.length) {
+      stopNameQueue();
+      return;
+    }
+    nameQueueState.index = index;
+    var item = items[index];
+    highlightNameCard(item.n, true);
+    var audio = new Audio(item.audio);
+    nameQueueState.el = audio;
+    audio.onended = function () {
+      if (nameQueueState.el !== audio) return;
+      playNameQueueAt(index + 1);
+    };
+    function failed() {
+      if (nameQueueState.el !== audio) return;
+      stopNameQueue();
+    }
+    audio.onerror = failed;
+    audio.play().catch(failed);
+  }
+
+  function startNameQueue() {
+    if (!namesWithAudio().length) return;
+    stopAudio();
+    stopNameQueue();
+    nameQueueState.active = true;
+    updateNamesListenAllButton();
+    playNameQueueAt(0);
+  }
+
   function renderNames(root) {
     root.innerHTML =
       '<div class="view-head">' +
@@ -3282,6 +3367,7 @@
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '</button>' +
         '<h1>99 имён Аллаха</h1>' +
+        '<button type="button" class="btn small gold name-listen-all-btn" id="namesListenAllBtn">' + ICONS.play + '<span>Слушать все</span></button>' +
       '</div>' +
       '<button type="button" class="btn gold name-learn-btn" id="namesLearnBtn">Учить карточками</button>' +
       '<div class="search-bar">' +
@@ -3306,6 +3392,14 @@
         render();
       });
     }
+    var listenAllBtn = document.getElementById('namesListenAllBtn');
+    if (listenAllBtn) {
+      listenAllBtn.addEventListener('click', function () {
+        if (nameQueueState.active) stopNameQueue();
+        else startNameQueue();
+      });
+    }
+    updateNamesListenAllButton();
     var search = document.getElementById('namesSearch');
     if (search) {
       search.addEventListener('input', function (event) {
@@ -3340,7 +3434,7 @@
       if (state.namesFavOnly && !fav) continue;
       var learnedItem = learned.indexOf(Number(item.n)) !== -1;
       html +=
-        '<div class="card name-card' + (learnedItem ? ' learned' : '') + '">' +
+        '<div class="card name-card' + (learnedItem ? ' learned' : '') + '" data-name-n="' + esc(item.n) + '">' +
           '<div class="name-head">' +
             '<span class="name-number">' + esc(item.n) + '</span>' +
             '<span class="arabic name-arabic">' + esc(item.arabic || '') + '</span>' +
@@ -3375,6 +3469,11 @@
         button.classList.toggle('active', active);
         button.innerHTML = active ? ICONS.heartFill : ICONS.heart;
       });
+    }
+    if (nameQueueState.active) {
+      var queueItems = namesWithAudio();
+      var currentItem = queueItems[nameQueueState.index];
+      if (currentItem) highlightNameCard(currentItem.n, false);
     }
   }
 
