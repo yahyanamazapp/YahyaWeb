@@ -220,6 +220,8 @@
     video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10.4 5-3.2v9.6l-5-3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5h-8a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m13.5 6.5 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.2L6 20V5.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    bookmarkFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.2L6 20V5.5a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 9.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 11.5a8.2 8.2 0 0 1-12.1 7.2L4.2 19.9l1.3-3.9A8.2 8.2 0 1 1 20.2 11.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.1 8.7c.2-.4.5-.5.8-.5h.4c.2 0 .4.1.5.4l.6 1.3c.1.3 0 .5-.2.7l-.4.4c.4.9 1.1 1.6 2 2l.4-.4c.2-.2.4-.3.7-.2l1.3.6c.3.1.4.3.4.5v.4c0 .3-.1.6-.5.7-.5.2-1.1.3-1.6.1-2.4-.6-4.3-2.5-4.9-4.9-.2-.5-.1-1.1.1-1.6Z" fill="currentColor"/></svg>',
@@ -354,6 +356,7 @@
     quranLastRead: storeGet('quranLastRead', null),
     quranReadingPlan: normalizeQuranReadingPlan(storeGet('quranReadingPlan', null)),
     quranNotes: normalizeQuranNotes(storeGet('quranNotes', null)),
+    quranBookmarks: normalizeQuranBookmarks(storeGet('quranBookmarks', null)),
     tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -2110,6 +2113,7 @@
     else if (state.tab === 'azkar') renderAzkar(view);
     else if (state.tab === 'quran') renderQuran(view);
     else if (state.tab === 'quranplan') renderQuranPlan(view);
+    else if (state.tab === 'quranbookmarks') renderQuranBookmarks(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -4110,6 +4114,57 @@
     return Number(surah) + ':' + Number(ayah);
   }
 
+  function normalizeQuranBookmarks(value) {
+    var out = [];
+    if (!Array.isArray(value)) return out;
+    for (var i = 0; i < value.length; i++) {
+      var raw = String(value[i] == null ? '' : value[i]).trim();
+      if (!/^\d{1,3}:\d{1,3}$/.test(raw)) continue;
+      var parts = raw.split(':');
+      var surah = Number(parts[0]);
+      var ayah = Number(parts[1]);
+      if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286) continue;
+      var key = surah + ':' + ayah;
+      if (out.indexOf(key) === -1) out.push(key);
+    }
+    return out;
+  }
+
+  function quranBookmarkKey(surah, ayah) {
+    return Number(surah) + ':' + Number(ayah);
+  }
+
+  function isQuranBookmarked(surah, ayah) {
+    return state.quranBookmarks.indexOf(quranBookmarkKey(surah, ayah)) !== -1;
+  }
+
+  function saveQuranBookmarks() {
+    storeSet('quranBookmarks', state.quranBookmarks);
+  }
+
+  function toggleQuranBookmark(surah, ayah) {
+    var key = quranBookmarkKey(surah, ayah);
+    var index = state.quranBookmarks.indexOf(key);
+    if (index === -1) state.quranBookmarks.push(key);
+    else state.quranBookmarks.splice(index, 1);
+    saveQuranBookmarks();
+    return index === -1;
+  }
+
+  function updateQuranBookmarkDom(surah, ayah) {
+    if (state.tab !== 'quran' || Number(state.quranSurah) !== Number(surah)) return;
+    var card = document.getElementById('quran-ayah-' + ayah);
+    if (!card) return;
+    var marked = isQuranBookmarked(surah, ayah);
+    card.classList.toggle('bookmarked', marked);
+    var btn = card.querySelector('[data-quran-bookmark]');
+    if (btn) {
+      btn.classList.toggle('active', marked);
+      btn.setAttribute('aria-pressed', marked ? 'true' : 'false');
+      btn.setAttribute('aria-label', (marked ? 'Убрать из закладок аят ' : 'Добавить в закладки аят ') + surah + ':' + ayah);
+    }
+  }
+
   function quranNoteFor(surah, ayah) {
     var text = state.quranNotes[quranNoteKey(surah, ayah)];
     return typeof text === 'string' ? text : '';
@@ -4924,7 +4979,10 @@
         '<h1>Коран</h1>' +
       '</div>' +
       continueHtml +
-      '<button type="button" class="btn quran-plan-open" id="quranPlanBtn"><span>План чтения</span></button>' +
+      '<div class="quran-section-links">' +
+        '<button type="button" class="btn" id="quranPlanBtn"><span>План чтения</span></button>' +
+        '<button type="button" class="btn" id="quranBookmarksBtn"><span>Закладки</span></button>' +
+      '</div>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
       '<p class="hint quran-source-note">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>';
@@ -4946,6 +5004,13 @@
     if (planBtn) {
       planBtn.addEventListener('click', function () {
         state.tab = 'quranplan';
+        render();
+      });
+    }
+    var bookmarksBtn = document.getElementById('quranBookmarksBtn');
+    if (bookmarksBtn) {
+      bookmarksBtn.addEventListener('click', function () {
+        state.tab = 'quranbookmarks';
         render();
       });
     }
@@ -5197,6 +5262,117 @@
         }
         if (next) planNow.day = next;
         saveQuranReadingPlan();
+        render();
+      });
+    }
+  }
+
+  function renderQuranBookmarks(root) {
+    var ready = !!(state.quranSurahs.length && state.quranData && state.quranData.chapters);
+    if (!ready) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranBookmarksBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>Закладки</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranBookmarksLoading">Загрузка закладок…</div>';
+      var loadingBack = document.getElementById('quranBookmarksBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      Promise.all([
+        state.quranSurahs.length ? Promise.resolve() : loadQuranIndex(),
+        state.quranData && state.quranData.chapters ? Promise.resolve() : loadQuranText()
+      ]).then(function () {
+        if (state.tab === 'quranbookmarks') render();
+      }).catch(function () {
+        if (state.tab !== 'quranbookmarks') return;
+        var loading = document.getElementById('quranBookmarksLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить закладки. Проверьте интернет и попробуйте снова.';
+      });
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < state.quranBookmarks.length; i++) {
+      var key = String(state.quranBookmarks[i] || '');
+      var parts = key.split(':');
+      var surah = Number(parts[0]);
+      var ayah = Number(parts[1]);
+      if (!(surah >= 1 && surah <= 114) || !(ayah >= 1)) continue;
+      var meta = findQuranSurahMeta(surah);
+      var chapter = state.quranData.chapters[surah];
+      var translation = chapter && chapter.translation ? (chapter.translation[ayah] || '') : '';
+      if (!translation && !meta) continue;
+      var surahName = meta ? meta.name : ('Сура ' + surah);
+      html +=
+        '<div class="card quran-bmark-card" data-quran-bmark-open="' + esc(key) + '">' +
+          '<div class="quran-bmark-head">' +
+            '<div class="quran-bmark-title-wrap">' +
+              '<p class="eyebrow quran-bmark-surah">' + esc(surahName) + '</p>' +
+              '<p class="quran-bmark-ref">Аят ' + esc(surah + ':' + ayah) + '</p>' +
+            '</div>' +
+            '<button type="button" class="quran-ayah-btn active" data-quran-bmark-remove="' + esc(key) + '" aria-label="Убрать из закладок" title="Убрать из закладок">' + ICONS.bookmarkFill + '</button>' +
+          '</div>' +
+          (translation ? '<p class="card-text muted quran-bmark-text">' + escBr(translation) + '</p>' : '') +
+        '</div>';
+    }
+    if (!html) {
+      html = '<div class="empty">Закладок пока нет. Откройте суру, нажмите на значок закладки в карточке аята — он появится здесь.</div>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranBookmarksBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Закладки</h1>' +
+      '</div>' +
+      '<div class="list quran-bmark-list">' + html + '</div>';
+
+    var back = document.getElementById('quranBookmarksBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    var cards = root.querySelectorAll('[data-quran-bmark-open]');
+    for (var c = 0; c < cards.length; c++) {
+      cards[c].addEventListener('click', function (event) {
+        if (event.target && event.target.closest && event.target.closest('[data-quran-bmark-remove]')) return;
+        var key = event.currentTarget.getAttribute('data-quran-bmark-open');
+        var parts = String(key || '').split(':');
+        var s = Number(parts[0]);
+        var ay = Number(parts[1]);
+        if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        openQuranSurah(s, ay);
+      });
+    }
+    var removeButtons = root.querySelectorAll('[data-quran-bmark-remove]');
+    for (var r = 0; r < removeButtons.length; r++) {
+      removeButtons[r].addEventListener('click', function (event) {
+        event.stopPropagation();
+        var key = event.currentTarget.getAttribute('data-quran-bmark-remove');
+        var parts = String(key || '').split(':');
+        var s = Number(parts[0]);
+        var ay = Number(parts[1]);
+        if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
+        var index = state.quranBookmarks.indexOf(quranBookmarkKey(s, ay));
+        if (index !== -1) {
+          state.quranBookmarks.splice(index, 1);
+          saveQuranBookmarks();
+        }
         render();
       });
     }
@@ -5855,8 +6031,9 @@
       var translation = chapter.translation[a] || '';
       var footnote = chapter.footnotes[a] || '';
       var ayahNote = quranNoteFor(n, a);
+      var ayahBookmarked = isQuranBookmarked(n, a);
       ayahsHtml +=
-        '<article class="card quran-ayah" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
+        '<article class="card quran-ayah' + (ayahBookmarked ? ' bookmarked' : '') + '" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
           '<div class="quran-ayah-top">' +
             '<span class="quran-ayah-medallion" aria-hidden="true"><span>' + a + '</span></span>' +
             '<div class="quran-ayah-actions">' +
@@ -5865,6 +6042,7 @@
               '<button type="button" class="quran-ayah-btn" data-quran-share="' + a + '" aria-label="Поделиться аятом ' + n + ':' + a + '">' + ICONS.share + '</button>' +
               '<button type="button" class="quran-ayah-btn" data-quran-copy="' + a + '" aria-label="Копировать аят ' + n + ':' + a + '">' + ICONS.copy + '</button>' +
               '<button type="button" class="quran-ayah-btn' + (ayahNote ? ' active' : '') + '" data-quran-note="' + a + '" aria-label="' + (ayahNote ? 'Изменить заметку к аяту ' : 'Заметка к аяту ') + n + ':' + a + '" aria-pressed="' + (ayahNote ? 'true' : 'false') + '" title="Заметка">' + ICONS.pencil + '</button>' +
+              '<button type="button" class="quran-ayah-btn' + (ayahBookmarked ? ' active' : '') + '" data-quran-bookmark="' + a + '" aria-label="' + (ayahBookmarked ? 'Убрать из закладок аят ' : 'Добавить в закладки аят ') + n + ':' + a + '" aria-pressed="' + (ayahBookmarked ? 'true' : 'false') + '" title="Закладка">' + ICONS.bookmark + '</button>' +
             '</div>' +
           '</div>' +
           '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
@@ -6035,6 +6213,15 @@
         var ayahNumber = Number(event.currentTarget.getAttribute('data-quran-note'));
         if (!(ayahNumber >= 1)) return;
         openQuranNoteSheet(n, ayahNumber);
+      });
+    }
+    var bookmarkButtons = root.querySelectorAll('[data-quran-bookmark]');
+    for (var bb = 0; bb < bookmarkButtons.length; bb++) {
+      bookmarkButtons[bb].addEventListener('click', function (event) {
+        var ayahNumber = Number(event.currentTarget.getAttribute('data-quran-bookmark'));
+        if (!(ayahNumber >= 1)) return;
+        toggleQuranBookmark(n, ayahNumber);
+        updateQuranBookmarkDom(n, ayahNumber);
       });
     }
     bindQuranNoteFrameButtons(root, n);

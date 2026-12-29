@@ -2103,8 +2103,13 @@ a.icon-btn {
   color: var(--gold);
 }
 
-.quran-plan-open {
-  width: 100%;
+.quran-section-links {
+  display: flex;
+  gap: 8px;
+}
+
+.quran-section-links .btn {
+  flex: 1;
   justify-content: center;
 }
 
@@ -2259,6 +2264,40 @@ a.icon-btn {
   min-height: 120px;
   resize: vertical;
   line-height: 1.45;
+}
+
+.quran-bmark-list {
+  padding-bottom: 8px;
+}
+
+.quran-bmark-card {
+  cursor: pointer;
+}
+
+.quran-bmark-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quran-bmark-title-wrap {
+  min-width: 0;
+}
+
+.quran-bmark-surah {
+  margin: 0;
+}
+
+.quran-bmark-ref {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.quran-bmark-text {
+  margin-top: 10px;
+  margin-bottom: 0;
 }
 
 .quran-search {
@@ -2596,6 +2635,10 @@ a.icon-btn {
 .quran-ayah.playing {
   border-color: rgba(233, 195, 117, 0.6);
   box-shadow: 0 0 0 1px rgba(233, 195, 117, 0.25), 0 0 26px rgba(233, 195, 117, 0.14);
+}
+
+.quran-ayah.bookmarked {
+  border-color: rgba(233, 195, 117, 0.4);
 }
 
 .quran-ayah-top {
