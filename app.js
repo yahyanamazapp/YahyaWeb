@@ -2134,6 +2134,7 @@
     else if (state.tab === 'qurannotes') renderQuranNotes(view);
     else if (state.tab === 'qurandownloads') renderQuranDownloads(view);
     else if (state.tab === 'qurankhatm') renderQuranKhatm(view);
+    else if (state.tab === 'quranstats') renderQuranStats(view);
     else if (state.tab === 'qurancards') renderQuranCards(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
@@ -5211,6 +5212,7 @@
         '<button type="button" class="btn" id="quranNotesBtn"><span>Заметки</span></button>' +
         '<button type="button" class="btn" id="quranDownloadsBtn"><span>Скачанные суры</span></button>' +
         '<button type="button" class="btn" id="quranKhatmBtn"><span>Хатм</span></button>' +
+        '<button type="button" class="btn" id="quranStatsBtn"><span>Статистика</span></button>' +
       '</div>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
@@ -5261,6 +5263,13 @@
     if (khatmBtn) {
       khatmBtn.addEventListener('click', function () {
         state.tab = 'qurankhatm';
+        render();
+      });
+    }
+    var statsBtn = document.getElementById('quranStatsBtn');
+    if (statsBtn) {
+      statsBtn.addEventListener('click', function () {
+        state.tab = 'quranstats';
         render();
       });
     }
@@ -5872,6 +5881,94 @@
         if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
         if (!window.confirm('Удалить заметку к аяту ' + s + ':' + ay + '?')) return;
         saveQuranNote(s, ay, '');
+        render();
+      });
+    }
+  }
+
+  function renderQuranStats(root) {
+    if (!state.quranSurahs.length) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranStatsBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>Статистика</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranStatsLoading">Загрузка…</div>';
+      var loadingBack = document.getElementById('quranStatsBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      loadQuranIndex().then(function () {
+        if (state.tab === 'quranstats') render();
+      }).catch(function () {
+        if (state.tab !== 'quranstats') return;
+        var loading = document.getElementById('quranStatsLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить статистику. Проверьте интернет.';
+      });
+      return;
+    }
+    var khatmCount = state.quranKhatm.length;
+    var learnedCount = state.quranLearnedAyahs.length;
+    var notesCount = Object.keys(state.quranNotes).length;
+    var bookmarksCount = state.quranBookmarks.length;
+    var plan = state.quranReadingPlan;
+    var planMeta = findQuranSurahMeta(plan.surah);
+    var planTotal = planMeta ? quranPlanTotalDays(planMeta, plan.perDay) : 0;
+    var planDone = 0;
+    if (planTotal > 0) {
+      for (var d = 0; d < plan.completed.length; d++) {
+        var dayNum = Number(plan.completed[d]);
+        if (dayNum >= 1 && dayNum <= planTotal) planDone += 1;
+      }
+    }
+    var planPercent = planTotal > 0 ? Math.min(100, Math.round(planDone * 100 / planTotal)) : 0;
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranStatsBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Статистика</h1>' +
+      '</div>' +
+      '<div class="quran-stats-grid">' +
+        '<div class="card quran-stat-card">' +
+          '<span class="quran-stat-value">' + esc(khatmCount) + '</span>' +
+          '<span class="quran-stat-label">Прочитано сур</span>' +
+        '</div>' +
+        '<div class="card quran-stat-card">' +
+          '<span class="quran-stat-value">' + esc(learnedCount) + '</span>' +
+          '<span class="quran-stat-label">Выучено аятов</span>' +
+        '</div>' +
+        '<div class="card quran-stat-card">' +
+          '<span class="quran-stat-value">' + esc(notesCount) + '</span>' +
+          '<span class="quran-stat-label">Заметки</span>' +
+        '</div>' +
+        '<div class="card quran-stat-card">' +
+          '<span class="quran-stat-value">' + esc(bookmarksCount) + '</span>' +
+          '<span class="quran-stat-label">Закладки</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card quran-stats-plan">' +
+        '<p class="eyebrow">План чтения Корана</p>' +
+        (planTotal > 0 && planMeta
+          ? '<p class="quran-stats-plan-title">' + esc(planMeta.name) + ' · ' + esc(plan.perDay) + ' аятов в день</p>' +
+            '<div class="quran-plan-track"><div class="quran-plan-fill" style="width:' + planPercent + '%"></div></div>' +
+            '<p class="quran-plan-progress-text">' + (planDone >= planTotal ? 'План выполнен · ' : '') + 'Пройдено дней: ' + esc(planDone) + ' из ' + esc(planTotal) + '</p>'
+          : '<p class="card-text muted">План чтения пока не настроен.</p>') +
+      '</div>';
+
+    var back = document.getElementById('quranStatsBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
         render();
       });
     }
