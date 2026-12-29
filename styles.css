@@ -2271,6 +2271,12 @@ a.icon-btn {
   padding-bottom: 8px;
 }
 
+.quran-notes-save {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
 .quran-bmark-card {
   cursor: pointer;
 }

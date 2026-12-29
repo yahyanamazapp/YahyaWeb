@@ -5849,7 +5849,44 @@
         '</button>' +
         '<h1>Заметки</h1>' +
       '</div>' +
+      '<button type="button" class="btn quran-notes-save" id="quranNotesSaveBtn">Сохранить в файл</button>' +
       '<div class="list quran-bmark-list">' + html + '</div>';
+
+    var saveNotesBtn = document.getElementById('quranNotesSaveBtn');
+    if (saveNotesBtn) {
+      saveNotesBtn.addEventListener('click', function () {
+        if (!entries.length) {
+          toast('Заметок пока нет — добавьте заметку к аяту, и её можно будет сохранить в файл');
+          return;
+        }
+        var lines = ['Яхья — заметки к аятам Корана', ''];
+        for (var n = 0; n < entries.length; n++) {
+          var noteEntry = entries[n];
+          var noteMeta = findQuranSurahMeta(noteEntry.surah);
+          var noteSurahName = noteMeta ? noteMeta.name : ('Сура ' + noteEntry.surah);
+          var noteChapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[noteEntry.surah] : null;
+          var noteTranslation = noteChapter && noteChapter.translation ? String(noteChapter.translation[noteEntry.ayah] || '').trim() : '';
+          lines.push('Сура «' + noteSurahName + '» · аят ' + noteEntry.surah + ':' + noteEntry.ayah);
+          if (noteTranslation) lines.push('Перевод: ' + noteTranslation);
+          lines.push('Заметка: ' + noteEntry.text);
+          lines.push('');
+        }
+        try {
+          var blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+          var url = URL.createObjectURL(blob);
+          var link = document.createElement('a');
+          link.href = url;
+          link.download = 'yahya-quran-notes.txt';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast('Файл сохранён');
+        } catch (e) {
+          toast('Не удалось сохранить файл');
+        }
+      });
+    }
 
     var back = document.getElementById('quranNotesBackBtn');
     if (back) {
