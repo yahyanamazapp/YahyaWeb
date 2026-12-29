@@ -361,6 +361,7 @@
     quranIndexError: false,
     quranQuery: '',
     quranNotesQuery: '',
+    quranAyahQuery: '',
     quranSurah: null,
     quranAyah: null,
     quranFontSize: storeGet('quranFontSize', 30),
@@ -2141,6 +2142,7 @@
     else if (state.tab === 'qurandownloads') renderQuranDownloads(view);
     else if (state.tab === 'qurankhatm') renderQuranKhatm(view);
     else if (state.tab === 'quranstats') renderQuranStats(view);
+    else if (state.tab === 'quransearch') renderQuranSearch(view);
     else if (state.tab === 'qurancards') renderQuranCards(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
@@ -5213,6 +5215,7 @@
       '</div>' +
       continueHtml +
       '<div class="quran-section-links">' +
+        '<button type="button" class="btn" id="quranTextSearchBtn"><span>Поиск по Корану</span></button>' +
         '<button type="button" class="btn" id="quranPlanBtn"><span>План чтения</span></button>' +
         '<button type="button" class="btn" id="quranBookmarksBtn"><span>Закладки</span></button>' +
         '<button type="button" class="btn" id="quranNotesBtn"><span>Заметки</span></button>' +
@@ -5235,6 +5238,13 @@
     if (continueBtn && last) {
       continueBtn.addEventListener('click', function () {
         openQuranSurah(last.surah, last.ayah);
+      });
+    }
+    var textSearchBtn = document.getElementById('quranTextSearchBtn');
+    if (textSearchBtn) {
+      textSearchBtn.addEventListener('click', function () {
+        state.tab = 'quransearch';
+        render();
       });
     }
     var planBtn = document.getElementById('quranPlanBtn');
@@ -5946,6 +5956,126 @@
       });
     }
     renderQuranNotesList();
+  }
+
+  function renderQuranSearch(root) {
+    var ready = !!(state.quranSurahs.length && state.quranData && state.quranData.chapters);
+    var backSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    if (!ready) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranTextSearchBackBtn" aria-label="Назад">' + backSvg + '</button>' +
+          '<h1>Поиск по Корану</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranTextSearchLoading">Загрузка текста Корана…</div>';
+      var loadingBack = document.getElementById('quranTextSearchBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      Promise.all([
+        state.quranSurahs.length ? Promise.resolve() : loadQuranIndex(),
+        state.quranData && state.quranData.chapters ? Promise.resolve() : loadQuranText()
+      ]).then(function () {
+        if (state.tab === 'quransearch') render();
+      }).catch(function () {
+        if (state.tab !== 'quransearch') return;
+        var loading = document.getElementById('quranTextSearchLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить текст Корана. Проверьте интернет и попробуйте снова.';
+      });
+      return;
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranTextSearchBackBtn" aria-label="Назад">' + backSvg + '</button>' +
+        '<h1>Поиск по Корану</h1>' +
+      '</div>' +
+      '<input id="quranTextSearchInput" class="search-input quran-search" type="search" placeholder="Слово или фраза из Корана" value="' + esc(state.quranAyahQuery) + '" autocomplete="off">' +
+      '<p class="quran-text-search-count" id="quranTextSearchCount"></p>' +
+      '<div id="quranTextSearchResults" class="list"></div>';
+
+    var back = document.getElementById('quranTextSearchBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    var input = document.getElementById('quranTextSearchInput');
+    if (input) {
+      input.addEventListener('input', function (event) {
+        state.quranAyahQuery = event.target.value;
+        renderQuranSearchResults();
+      });
+    }
+    renderQuranSearchResults();
+  }
+
+  function renderQuranSearchResults() {
+    var list = document.getElementById('quranTextSearchResults');
+    var countEl = document.getElementById('quranTextSearchCount');
+    if (!list) return;
+    var query = norm(state.quranAyahQuery);
+    if (countEl) countEl.textContent = '';
+    if (!query) {
+      list.innerHTML = '<div class="empty">Введите слово или фразу — поищем по переводу, транскрипции и арабскому тексту всех сур Корана.</div>';
+      return;
+    }
+    var limit = 80;
+    var matches = [];
+    var total = 0;
+    for (var s = 1; s <= 114; s++) {
+      var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[s] : null;
+      if (!chapter) continue;
+      for (var a = 1; a <= chapter.count; a++) {
+        if ((chapter.hay[a] || '').indexOf(query) === -1) continue;
+        total += 1;
+        if (matches.length < limit) matches.push({ surah: s, ayah: a });
+      }
+    }
+    if (!total) {
+      list.innerHTML = '<div class="empty">Ничего не найдено.</div>';
+      return;
+    }
+    if (countEl) countEl.textContent = total === 1 ? 'Найден 1 аят' : 'Найдено аятов: ' + total;
+    var html = '';
+    for (var i = 0; i < matches.length; i++) {
+      var m = matches[i];
+      var meta = findQuranSurahMeta(m.surah);
+      var surahName = meta ? meta.name : ('Сура ' + m.surah);
+      var ch = state.quranData.chapters[m.surah];
+      var translation = ch && ch.translation ? String(ch.translation[m.ayah] || '') : '';
+      var fragment = searchFragment(translation, query);
+      html +=
+        '<button type="button" class="quran-text-search-card" data-quran-search-open="' + m.surah + ':' + m.ayah + '">' +
+          '<span class="quran-text-search-surah">' + esc(surahName) + '</span>' +
+          '<span class="quran-text-search-ref">Аят ' + esc(m.surah + ':' + m.ayah) + '</span>' +
+          (fragment ? '<span class="quran-text-search-fragment">' + esc(fragment) + '</span>' : '') +
+        '</button>';
+    }
+    if (total > matches.length) {
+      html += '<p class="hint" style="margin:4px">Показаны первые ' + matches.length + ' из ' + total + ' — уточните запрос.</p>';
+    }
+    list.innerHTML = html;
+    var buttons = list.querySelectorAll('[data-quran-search-open]');
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener('click', function (event) {
+        var parts = String(event.currentTarget.getAttribute('data-quran-search-open') || '').split(':');
+        var s = Number(parts[0]);
+        var ay = Number(parts[1]);
+        if (!(s >= 1 && s <= 114) || !(ay >= 1)) return;
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        openQuranSurah(s, ay);
+      });
+    }
   }
 
   function renderQuranStats(root) {

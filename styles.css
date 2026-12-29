@@ -2392,6 +2392,55 @@ a.icon-btn {
   border-radius: 999px;
 }
 
+.quran-text-search-count {
+  margin: 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--gold);
+}
+
+.quran-text-search-count:empty {
+  display: none;
+}
+
+.quran-text-search-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.quran-text-search-surah {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.quran-text-search-ref {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.quran-text-search-fragment {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .quran-surah-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
