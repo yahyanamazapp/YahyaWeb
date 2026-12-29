@@ -314,6 +314,8 @@
     hadithSlots: normalizeHadithSlots(storeGet('hadithSlots', null)),
     hadithNotifFavOnly: storeGet('hadithNotifFavOnly', false),
     tasbihReminder: storeGet('tasbihReminder', false),
+    quranPlanReminder: storeGet('quranPlanReminder', false),
+    quranPlanReminderTime: normalizeClock(storeGet('quranPlanReminderTime', null), 8),
     tab: 'prayer',
     prevTab: 'prayer',
     schedule: [],
@@ -4006,7 +4008,7 @@
   }
 
   function defaultQuranReadingPlan() {
-    return { surah: 1, perDay: 5, day: 1, completed: [] };
+    return { surah: 1, perDay: 5, day: 1, completed: [], configured: false };
   }
 
   function normalizeQuranReadingPlan(value) {
@@ -4027,6 +4029,9 @@
         list.sort(function (a, b) { return a - b; });
         plan.completed = list;
       }
+      if (value.configured === true) plan.configured = true;
+      else if (value.configured === false) plan.configured = false;
+      else plan.configured = plan.surah !== 1 || plan.perDay !== 5 || plan.day !== 1 || plan.completed.length > 0;
     }
     return plan;
   }
@@ -5133,7 +5138,7 @@
     var meta = findQuranSurahMeta(plan.surah);
     if (!meta) {
       meta = state.quranSurahs[0];
-      plan = { surah: Number(meta.n), perDay: plan.perDay, day: 1, completed: [] };
+      plan = { surah: Number(meta.n), perDay: plan.perDay, day: 1, completed: [], configured: plan.configured };
       state.quranReadingPlan = plan;
       saveQuranReadingPlan();
     }
@@ -5215,8 +5220,9 @@
         var value = Number(event.target.value);
         if (!(value >= 1 && value <= 114)) return;
         if (Number(state.quranReadingPlan.surah) === value) return;
-        state.quranReadingPlan = { surah: value, perDay: state.quranReadingPlan.perDay, day: 1, completed: [] };
+        state.quranReadingPlan = { surah: value, perDay: state.quranReadingPlan.perDay, day: 1, completed: [], configured: true };
         saveQuranReadingPlan();
+        scheduleNotifications();
         render();
       });
     }
@@ -5226,8 +5232,9 @@
         var value = Number(event.currentTarget.getAttribute('data-quran-plan-per'));
         if (value !== 5 && value !== 10 && value !== 20) return;
         if (Number(state.quranReadingPlan.perDay) === value) return;
-        state.quranReadingPlan = { surah: state.quranReadingPlan.surah, perDay: value, day: 1, completed: [] };
+        state.quranReadingPlan = { surah: state.quranReadingPlan.surah, perDay: value, day: 1, completed: [], configured: true };
         saveQuranReadingPlan();
+        scheduleNotifications();
         render();
       });
     }
@@ -5237,6 +5244,11 @@
         var planNow = state.quranReadingPlan;
         var metaNow = findQuranSurahMeta(planNow.surah);
         if (!metaNow) return;
+        if (!planNow.configured) {
+          planNow.configured = true;
+          saveQuranReadingPlan();
+          scheduleNotifications();
+        }
         var range = quranPlanRange(metaNow, planNow.perDay, planNow.day);
         state.tab = 'quran';
         state.quranSurah = null;
@@ -5261,7 +5273,9 @@
           if (planNow.completed.indexOf(day) === -1) { next = day; break; }
         }
         if (next) planNow.day = next;
+        planNow.configured = true;
         saveQuranReadingPlan();
+        scheduleNotifications();
         render();
       });
     }
@@ -7434,9 +7448,17 @@
           '<span>Напоминать о тасбихе после намаза</span>' +
           '<button type="button" class="switch' + (state.tasbihReminder ? ' on' : '') + '" id="tasbihReminderToggle" aria-label="Напоминать о тасбихе после намаза"></button>' +
         '</div>' +
+        '<div class="settings-row" style="margin-top:10px">' +
+          '<span>Напоминать о плане чтения</span>' +
+          '<button type="button" class="switch' + (state.quranPlanReminder ? ' on' : '') + '" id="quranPlanReminderToggle" aria-label="Напоминать о плане чтения"></button>' +
+        '</div>' +
+        '<div class="settings-row" style="margin-top:8px">' +
+          '<span>Время напоминания</span>' +
+          '<input type="time" class="time-input" id="quranPlanReminderTime" value="' + pad2(state.quranPlanReminderTime.hour) + ':' + pad2(state.quranPlanReminderTime.minute) + '" aria-label="Время напоминания о плане чтения">' +
+        '</div>' +
         '<p class="hint" style="margin-top:8px">' +
           (canNotify
-            ? 'Уведомления приходят, пока сайт открыт или добавлен на экран «Домой»: время намаза, хадисы в выбранное время и каждую пятницу в 13:00 — «Пусть Аллах примет ваш намаз!».'
+            ? 'Уведомления приходят, пока сайт открыт или добавлен на экран «Домой»: время намаза, хадисы в выбранное время, напоминание о плане чтения Корана и каждую пятницу в 13:00 — «Пусть Аллах примет ваш намаз!».'
             : 'Этот браузер не поддерживает уведомления.') +
         '</p>' +
       '</div>' +
@@ -7656,6 +7678,25 @@
         render();
       });
     }
+    var quranPlanReminderToggle = document.getElementById('quranPlanReminderToggle');
+    if (quranPlanReminderToggle) {
+      quranPlanReminderToggle.addEventListener('click', function () {
+        state.quranPlanReminder = !state.quranPlanReminder;
+        storeSet('quranPlanReminder', state.quranPlanReminder);
+        scheduleNotifications();
+        render();
+      });
+    }
+    var quranPlanReminderTime = document.getElementById('quranPlanReminderTime');
+    if (quranPlanReminderTime) {
+      quranPlanReminderTime.addEventListener('change', function (event) {
+        var parsed = parseClockValue(event.target.value);
+        if (!parsed) return;
+        state.quranPlanReminderTime = parsed;
+        storeSet('quranPlanReminderTime', parsed);
+        scheduleNotifications();
+      });
+    }
     var exportBtn = document.getElementById('exportDataBtn');
     if (exportBtn) exportBtn.addEventListener('click', exportData);
     var adhanToggle = document.getElementById('adhanToggle');
@@ -7815,6 +7856,7 @@
           render();
           loadSchedule().then(function () { render(); }).catch(function () {});
         } else {
+          scheduleNotifications();
           render();
         }
         toast('Данные загружены');
@@ -7883,6 +7925,89 @@
     scheduleHadithNotifications(now);
     scheduleAzkarNotifications(now);
     scheduleTasbihNotifications(now);
+    scheduleQuranPlanNotifications(now);
+  }
+
+  var quranPlanSchedulePending = false;
+
+  function quranPlanReminderData() {
+    if (!state.quranPlanReminder) return null;
+    var plan = state.quranReadingPlan;
+    if (!plan || !plan.configured) return null;
+    var meta = findQuranSurahMeta(plan.surah);
+    if (!meta) return null;
+    var totalDays = syncQuranReadingPlan(meta);
+    if (!(totalDays > 0)) return null;
+    if (plan.completed.length >= totalDays) return null;
+    var day = plan.day;
+    if (!(day >= 1 && day <= totalDays)) return null;
+    if (plan.completed.indexOf(day) !== -1) return null;
+    var range = quranPlanRange(meta, plan.perDay, day);
+    if (!(range.from > 0)) return null;
+    return {
+      title: 'План чтения Корана',
+      body: 'День ' + day + ' из ' + totalDays + ' · ' + meta.name + ' · ' + quranPlanRangeLabel(range)
+    };
+  }
+
+  function scheduleQuranPlanNotifications(now) {
+    if (!state.quranPlanReminder) return;
+    var plan = state.quranReadingPlan;
+    if (!plan || !plan.configured) return;
+    if (!state.quranSurahs || !state.quranSurahs.length) {
+      if (!quranPlanSchedulePending) {
+        quranPlanSchedulePending = true;
+        loadQuranIndex().then(function () {
+          quranPlanSchedulePending = false;
+          if (!state.notifications || !state.quranPlanReminder) return;
+          if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+          scheduleQuranPlanNotifications(Date.now());
+        }).catch(function () {
+          quranPlanSchedulePending = false;
+        });
+      }
+      return;
+    }
+    if (!quranPlanReminderData()) return;
+    var time = state.quranPlanReminderTime;
+    var base = new Date(now);
+    for (var dayOffset = 0; dayOffset < 2; dayOffset++) {
+      var when = new Date(
+        base.getFullYear(),
+        base.getMonth(),
+        base.getDate() + dayOffset,
+        time.hour,
+        time.minute,
+        0,
+        0
+      );
+      if (when.getTime() <= now) continue;
+      var delay = when.getTime() - now;
+      if (delay > 2140000000) continue;
+      var timer = setTimeout(function () {
+        if (state.notifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          var info = quranPlanReminderData();
+          if (info) {
+            try {
+              var notification = new Notification(info.title, {
+                body: info.body,
+                icon: 'assets/logo.png'
+              });
+              notification.onclick = function () {
+                try { window.focus(); } catch (e) {}
+                try { notification.close(); } catch (e) {}
+                state.quranSurah = null;
+                state.quranAyah = null;
+                state.tab = 'quranplan';
+                render();
+              };
+            } catch (e) {}
+          }
+        }
+        scheduleNotifications();
+      }, delay);
+      notificationTimers.push(timer);
+    }
   }
 
   function scheduleTasbihNotifications(now) {
