@@ -2118,6 +2118,7 @@
     else if (state.tab === 'quran') renderQuran(view);
     else if (state.tab === 'quranplan') renderQuranPlan(view);
     else if (state.tab === 'quranbookmarks') renderQuranBookmarks(view);
+    else if (state.tab === 'qurandownloads') renderQuranDownloads(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -4402,8 +4403,8 @@
     });
   }
 
-  function removeQuranSurahAudio(surah, count) {
-    var reciterId = currentQuranReciter();
+  function removeQuranSurahAudio(surah, count, reciterOverride) {
+    var reciterId = reciterOverride || currentQuranReciter();
     if (!quranAudioCacheSupported()) return;
     var job = quranDownloadJob;
     if (job && !job.cancelled && job.surah === surah && job.reciter === reciterId) {
@@ -4421,10 +4422,88 @@
       if (state.tab === 'quran' && Number(state.quranSurah) === Number(surah) && currentQuranReciter() === reciterId) {
         updateQuranDownloadButton();
       }
+      if (state.tab === 'qurandownloads') renderQuranDownloadsList();
       toast('Загрузка удалена');
     }).catch(function () {
       toast('Не удалось удалить загрузку');
     });
+  }
+
+  function quranReciterName(reciterId) {
+    for (var i = 0; i < QURAN_RECITERS.length; i++) {
+      if (QURAN_RECITERS[i].id === reciterId) return QURAN_RECITERS[i].name;
+    }
+    return reciterId || '';
+  }
+
+  function parseQuranAudioCacheUrl(url) {
+    var match = String(url || '').match(/\/data\/([^/]+)\/(\d{3})(\d{3})\.mp3(?:$|\?)/);
+    if (!match) return null;
+    var reciter = match[1];
+    var surah = Number(match[2]);
+    var ayah = Number(match[3]);
+    if (!(surah >= 1 && surah <= 114) || !(ayah >= 1)) return null;
+    var known = false;
+    for (var i = 0; i < QURAN_RECITERS.length; i++) {
+      if (QURAN_RECITERS[i].id === reciter) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) return null;
+    return { reciter: reciter, surah: surah, ayah: ayah };
+  }
+
+  function scanQuranDownloads() {
+    if (!quranAudioCacheSupported()) return Promise.resolve([]);
+    return caches.open(QURAN_AUDIO_CACHE).then(function (cache) {
+      return cache.keys();
+    }).then(function (requests) {
+      var groups = {};
+      for (var i = 0; i < requests.length; i++) {
+        var parsed = parseQuranAudioCacheUrl(requests[i].url);
+        if (!parsed) continue;
+        var key = parsed.surah + ':' + parsed.reciter;
+        if (!groups[key]) groups[key] = { surah: parsed.surah, reciter: parsed.reciter, ayahs: {} };
+        groups[key].ayahs[parsed.ayah] = true;
+      }
+      var out = [];
+      for (var k in groups) {
+        if (!Object.prototype.hasOwnProperty.call(groups, k)) continue;
+        var group = groups[k];
+        var meta = findQuranSurahMeta(group.surah);
+        if (!meta) continue;
+        var count = Number(meta.ayahs) || 0;
+        if (!(count > 0)) continue;
+        var complete = true;
+        for (var a = 1; a <= count; a++) {
+          if (!group.ayahs[a]) {
+            complete = false;
+            break;
+          }
+        }
+        if (!complete) continue;
+        quranDownloaded[quranDownloadKey(group.surah, group.reciter)] = true;
+        out.push({ surah: group.surah, reciter: group.reciter, count: count });
+      }
+      out.sort(function (a, b) {
+        if (a.surah !== b.surah) return a.surah - b.surah;
+        return a.reciter < b.reciter ? -1 : (a.reciter > b.reciter ? 1 : 0);
+      });
+      return out;
+    }).catch(function () {
+      return [];
+    });
+  }
+
+  function openQuranSurahAndPlay(n) {
+    n = Number(n);
+    openQuranSurah(n);
+    loadQuranText().then(function () {
+      if (state.tab !== 'quran' || Number(state.quranSurah) !== n) return;
+      if (quranAudioState.active && quranAudioState.surah === n) return;
+      toggleQuranSurahAudio(n);
+    }).catch(function () {});
   }
 
   function changeQuranReciter(value) {
@@ -5022,6 +5101,7 @@
       '<div class="quran-section-links">' +
         '<button type="button" class="btn" id="quranPlanBtn"><span>План чтения</span></button>' +
         '<button type="button" class="btn" id="quranBookmarksBtn"><span>Закладки</span></button>' +
+        '<button type="button" class="btn" id="quranDownloadsBtn"><span>Скачанные суры</span></button>' +
       '</div>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
@@ -5051,6 +5131,13 @@
     if (bookmarksBtn) {
       bookmarksBtn.addEventListener('click', function () {
         state.tab = 'quranbookmarks';
+        render();
+      });
+    }
+    var downloadsBtn = document.getElementById('quranDownloadsBtn');
+    if (downloadsBtn) {
+      downloadsBtn.addEventListener('click', function () {
+        state.tab = 'qurandownloads';
         render();
       });
     }
@@ -5426,6 +5513,124 @@
         render();
       });
     }
+  }
+
+  function renderQuranDownloads(root) {
+    if (!state.quranSurahs.length) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranDownloadsBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>Скачанные суры</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranDownloadsLoading">Загрузка…</div>';
+      var loadingBack = document.getElementById('quranDownloadsBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      loadQuranIndex().then(function () {
+        if (state.tab === 'qurandownloads') render();
+      }).catch(function () {
+        if (state.tab !== 'qurandownloads') return;
+        var loading = document.getElementById('quranDownloadsLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить список сур. Проверьте интернет.';
+      });
+      return;
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranDownloadsBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Скачанные суры</h1>' +
+      '</div>' +
+      '<div id="quranDownloadsList" class="list"><div class="empty">Загрузка…</div></div>';
+
+    var back = document.getElementById('quranDownloadsBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    renderQuranDownloadsList();
+  }
+
+  function renderQuranDownloadsList() {
+    var list = document.getElementById('quranDownloadsList');
+    if (!list) return;
+    scanQuranDownloads().then(function (items) {
+      if (state.tab !== 'qurandownloads') return;
+      var currentList = document.getElementById('quranDownloadsList');
+      if (!currentList) return;
+      if (!items.length) {
+        currentList.innerHTML = '<div class="empty">Скачанных сур пока нет. Откройте суру, нажмите «Скачать озвучку» — после загрузки она появится здесь и её можно будет слушать без интернета.</div>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        var meta = findQuranSurahMeta(item.surah);
+        if (!meta) continue;
+        var key = item.surah + ':' + item.reciter;
+        html +=
+          '<div class="card quran-dl-card">' +
+            '<div class="quran-dl-main">' +
+              '<p class="eyebrow quran-dl-surah">' + esc(meta.name) + '</p>' +
+              '<p class="quran-dl-reciter">' + esc(quranReciterName(item.reciter)) + '</p>' +
+              '<p class="quran-dl-count">' + esc(ayahCountLabel(item.count)) + '</p>' +
+            '</div>' +
+            '<div class="quran-dl-actions">' +
+              '<button type="button" class="btn small gold quran-dl-listen" data-quran-dl-listen="' + esc(key) + '" aria-label="Слушать суру ' + esc(meta.name) + '">' + ICONS.play + '<span>Слушать</span></button>' +
+              '<button type="button" class="btn small quran-dl-remove" data-quran-dl-remove="' + esc(key) + '" aria-label="Удалить озвучку суры ' + esc(meta.name) + '">Удалить</button>' +
+            '</div>' +
+          '</div>';
+      }
+      if (!html) {
+        currentList.innerHTML = '<div class="empty">Скачанных сур пока нет. Откройте суру, нажмите «Скачать озвучку» — после загрузки она появится здесь и её можно будет слушать без интернета.</div>';
+        return;
+      }
+      currentList.innerHTML = html;
+      var listenButtons = currentList.querySelectorAll('[data-quran-dl-listen]');
+      for (var lb = 0; lb < listenButtons.length; lb++) {
+        listenButtons[lb].addEventListener('click', function (event) {
+          var key = String(event.currentTarget.getAttribute('data-quran-dl-listen') || '');
+          var parts = key.split(':');
+          var surah = Number(parts[0]);
+          var reciter = parts.slice(1).join(':');
+          if (!(surah >= 1 && surah <= 114) || !reciter) return;
+          if (currentQuranReciter() !== reciter) {
+            state.quranReciter = reciter;
+            storeSet('quranReciter', reciter);
+          }
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          openQuranSurahAndPlay(surah);
+        });
+      }
+      var removeButtons = currentList.querySelectorAll('[data-quran-dl-remove]');
+      for (var rb = 0; rb < removeButtons.length; rb++) {
+        removeButtons[rb].addEventListener('click', function (event) {
+          var key = String(event.currentTarget.getAttribute('data-quran-dl-remove') || '');
+          var parts = key.split(':');
+          var surah = Number(parts[0]);
+          var reciter = parts.slice(1).join(':');
+          if (!(surah >= 1 && surah <= 114) || !reciter) return;
+          var meta = findQuranSurahMeta(surah);
+          if (!meta) return;
+          removeQuranSurahAudio(surah, Number(meta.ayahs) || 0, reciter);
+        });
+      }
+    });
   }
 
   // MARK: - Quran video
