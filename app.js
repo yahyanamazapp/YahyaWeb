@@ -325,6 +325,7 @@
     tasbihReminder: storeGet('tasbihReminder', false),
     quranPlanReminder: storeGet('quranPlanReminder', false),
     quranPlanReminderTime: normalizeClock(storeGet('quranPlanReminderTime', null), 8),
+    quranKahfReminder: storeGet('quranKahfReminder', false),
     tab: 'prayer',
     prevTab: 'prayer',
     schedule: [],
@@ -8910,9 +8911,13 @@
           '<span>Время напоминания</span>' +
           '<input type="time" class="time-input" id="quranPlanReminderTime" value="' + pad2(state.quranPlanReminderTime.hour) + ':' + pad2(state.quranPlanReminderTime.minute) + '" aria-label="Время напоминания о плане чтения">' +
         '</div>' +
+        '<div class="settings-row" style="margin-top:10px">' +
+          '<span>Напоминать о суре Аль-Кахф в пятницу</span>' +
+          '<button type="button" class="switch' + (state.quranKahfReminder ? ' on' : '') + '" id="quranKahfReminderToggle" aria-label="Напоминать о суре Аль-Кахф в пятницу"></button>' +
+        '</div>' +
         '<p class="hint" style="margin-top:8px">' +
           (canNotify
-            ? 'Уведомления приходят, пока сайт открыт или добавлен на экран «Домой»: время намаза, хадисы в выбранное время, напоминание о плане чтения Корана и каждую пятницу в 13:00 — «Пусть Аллах примет ваш намаз!».'
+            ? 'Уведомления приходят, пока сайт открыт или добавлен на экран «Домой»: время намаза, хадисы в выбранное время, напоминание о плане чтения Корана, напоминание о суре «Аль-Кахф» в пятницу утром и каждую пятницу в 13:00 — «Пусть Аллах примет ваш намаз!».'
             : 'Этот браузер не поддерживает уведомления.') +
         '</p>' +
       '</div>' +
@@ -9149,6 +9154,15 @@
         state.quranPlanReminderTime = parsed;
         storeSet('quranPlanReminderTime', parsed);
         scheduleNotifications();
+      });
+    }
+    var quranKahfReminderToggle = document.getElementById('quranKahfReminderToggle');
+    if (quranKahfReminderToggle) {
+      quranKahfReminderToggle.addEventListener('click', function () {
+        state.quranKahfReminder = !state.quranKahfReminder;
+        storeSet('quranKahfReminder', state.quranKahfReminder);
+        scheduleNotifications();
+        render();
       });
     }
     var exportBtn = document.getElementById('exportDataBtn');
@@ -9445,6 +9459,43 @@
     scheduleAzkarNotifications(now);
     scheduleTasbihNotifications(now);
     scheduleQuranPlanNotifications(now);
+    scheduleKahfNotifications(now);
+  }
+
+  function scheduleKahfNotifications(now) {
+    if (!state.quranKahfReminder) return;
+    var base = new Date(now);
+    var daysUntilFriday = (5 - base.getDay() + 7) % 7;
+    var when = new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() + daysUntilFriday,
+      9,
+      0,
+      0,
+      0
+    );
+    if (when.getTime() <= now) when.setDate(when.getDate() + 7);
+    var delay = when.getTime() - now;
+    if (!(delay > 0 && delay < 2140000000)) return;
+    var timer = setTimeout(function () {
+      if (state.notifications && state.quranKahfReminder && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          var notification = new Notification('Сура «Аль-Кахф»', {
+            body: 'Пятница — время прочитать суру «Аль-Кахф». Нажмите, чтобы открыть её.',
+            icon: 'assets/logo.png'
+          });
+          notification.onclick = function () {
+            try { window.focus(); } catch (e) {}
+            try { notification.close(); } catch (e) {}
+            state.tab = 'quran';
+            openQuranSurah(18);
+          };
+        } catch (e) {}
+      }
+      scheduleNotifications();
+    }, delay);
+    notificationTimers.push(timer);
   }
 
   var quranPlanSchedulePending = false;
