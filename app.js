@@ -361,6 +361,9 @@
     quranNotes: normalizeQuranNotes(storeGet('quranNotes', null)),
     quranBookmarks: normalizeQuranBookmarks(storeGet('quranBookmarks', null)),
     quranKhatm: normalizeQuranKhatm(storeGet('quranKhatm', null)),
+    quranLearnedAyahs: normalizeQuranLearnedAyahs(storeGet('quranLearnedAyahs', null)),
+    quranCardAyah: null,
+    quranCardFlipped: false,
     tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -2121,6 +2124,7 @@
     else if (state.tab === 'quranbookmarks') renderQuranBookmarks(view);
     else if (state.tab === 'qurandownloads') renderQuranDownloads(view);
     else if (state.tab === 'qurankhatm') renderQuranKhatm(view);
+    else if (state.tab === 'qurancards') renderQuranCards(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -4156,6 +4160,58 @@
     storeSet('quranKhatm', state.quranKhatm);
   }
 
+  function normalizeQuranLearnedAyahs(value) {
+    var out = [];
+    if (!Array.isArray(value)) return out;
+    for (var i = 0; i < value.length; i++) {
+      var raw = String(value[i] == null ? '' : value[i]).trim();
+      if (!/^\d{1,3}:\d{1,3}$/.test(raw)) continue;
+      var parts = raw.split(':');
+      var surah = Number(parts[0]);
+      var ayah = Number(parts[1]);
+      if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286) continue;
+      var key = surah + ':' + ayah;
+      if (out.indexOf(key) === -1) out.push(key);
+    }
+    return out;
+  }
+
+  function isQuranAyahLearned(surah, ayah) {
+    return state.quranLearnedAyahs.indexOf(quranBookmarkKey(surah, ayah)) !== -1;
+  }
+
+  function markQuranAyahLearned(surah, ayah) {
+    var key = quranBookmarkKey(surah, ayah);
+    if (state.quranLearnedAyahs.indexOf(key) === -1) {
+      state.quranLearnedAyahs.push(key);
+      storeSet('quranLearnedAyahs', state.quranLearnedAyahs);
+    }
+  }
+
+  function quranSurahLearnedCount(surah, count) {
+    var done = 0;
+    for (var a = 1; a <= count; a++) {
+      if (isQuranAyahLearned(surah, a)) done += 1;
+    }
+    return done;
+  }
+
+  function firstUnlearnedQuranAyah(surah, count) {
+    for (var a = 1; a <= count; a++) {
+      if (!isQuranAyahLearned(surah, a)) return a;
+    }
+    return 0;
+  }
+
+  function nextUnlearnedQuranAyah(surah, count, currentAyah) {
+    if (!(count > 0)) return 0;
+    for (var step = 1; step <= count; step++) {
+      var a = ((Number(currentAyah) - 1 + step) % count) + 1;
+      if (!isQuranAyahLearned(surah, a)) return a;
+    }
+    return 0;
+  }
+
   function quranBookmarkKey(surah, ayah) {
     return Number(surah) + ':' + Number(ayah);
   }
@@ -5786,6 +5842,141 @@
     }
   }
 
+  function renderQuranCards(root) {
+    var surah = Number(state.quranSurah);
+    if (!(surah >= 1 && surah <= 114)) {
+      state.tab = 'quran';
+      render();
+      return;
+    }
+    var meta = findQuranSurahMeta(surah);
+    var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[surah] : null;
+    if (!chapter) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranCardsBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>Учить суру</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranCardsLoading">Загрузка…</div>';
+      var loadingBack = document.getElementById('quranCardsBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.quranCardAyah = null;
+          state.quranCardFlipped = false;
+          state.tab = 'quran';
+          render();
+        });
+      }
+      Promise.all([
+        state.quranSurahs.length ? Promise.resolve(state.quranSurahs) : loadQuranIndex().catch(function () { return []; }),
+        loadQuranText()
+      ]).then(function () {
+        if (state.tab === 'qurancards' && Number(state.quranSurah) === surah) render();
+      }).catch(function () {
+        if (state.tab !== 'qurancards' || Number(state.quranSurah) !== surah) return;
+        var loading = document.getElementById('quranCardsLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить суру. Проверьте интернет.';
+      });
+      return;
+    }
+    var total = chapter.count;
+    var done = quranSurahLearnedCount(surah, total);
+    var percent = total ? Math.round(done * 100 / total) : 0;
+    var itemAyah = 0;
+    if (state.quranCardAyah != null) {
+      var candidate = Number(state.quranCardAyah);
+      if (candidate >= 1 && candidate <= total && !isQuranAyahLearned(surah, candidate)) itemAyah = candidate;
+    }
+    if (!itemAyah) itemAyah = firstUnlearnedQuranAyah(surah, total);
+    state.quranCardAyah = itemAyah || null;
+    var cardHtml;
+    if (!itemAyah) {
+      cardHtml =
+        '<div class="card name-cards-done">' +
+          '<p class="name-title">Все аяты суры выучены</p>' +
+          '<p class="card-text muted">' + (meta ? 'Сура «' + esc(meta.name) + '» · ' : '') + 'вы отметили все аяты как выученные.</p>' +
+        '</div>';
+    } else {
+      var translation = chapter.translation[itemAyah] || '';
+      var arabic = chapter.arabic[itemAyah] || '';
+      var translit = chapter.translit[itemAyah] || '';
+      cardHtml =
+        '<div class="name-card-stage">' +
+          '<button type="button" class="name-flip dua-flip" id="quranCardFlip" aria-label="Перевернуть карточку">' +
+            '<span class="name-flip-inner' + (state.quranCardFlipped ? ' flipped' : '') + '">' +
+              '<span class="name-flip-face name-flip-front dua-flip-face">' +
+                '<span class="dua-flip-body">' +
+                  '<span class="dua-flip-eyebrow">Аят ' + esc(itemAyah) + ' · Перевод</span>' +
+                  '<span class="dua-flip-translation">' + escBr(translation) + '</span>' +
+                  '<span class="name-flip-hint">Нажмите, чтобы увидеть арабский текст</span>' +
+                '</span>' +
+              '</span>' +
+              '<span class="name-flip-face name-flip-back dua-flip-face">' +
+                '<span class="dua-flip-body">' +
+                  '<span class="dua-flip-eyebrow">Аят ' + esc(itemAyah) + '</span>' +
+                  '<span class="arabic dua-flip-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</span>' +
+                  (translit ? '<span class="transcription dua-flip-transcription">' + escBr(translit) + '</span>' : '') +
+                '</span>' +
+              '</span>' +
+            '</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="name-cards-actions">' +
+          '<button type="button" class="btn" id="quranCardUnknownBtn">Не знаю</button>' +
+          '<button type="button" class="btn gold" id="quranCardKnownBtn">Знаю</button>' +
+        '</div>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranCardsBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Учить суру</h1>' +
+      '</div>' +
+      '<div class="name-cards-progress">Выучено ' + esc(done) + ' из ' + esc(total) + '</div>' +
+      '<div class="name-cards-track"><div class="name-cards-fill" style="width:' + percent + '%"></div></div>' +
+      cardHtml;
+
+    var back = document.getElementById('quranCardsBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.quranCardAyah = null;
+        state.quranCardFlipped = false;
+        state.tab = 'quran';
+        render();
+      });
+    }
+    var flip = document.getElementById('quranCardFlip');
+    if (flip) {
+      flip.addEventListener('click', function () {
+        state.quranCardFlipped = !state.quranCardFlipped;
+        var inner = flip.querySelector('.name-flip-inner');
+        if (inner) inner.classList.toggle('flipped', state.quranCardFlipped);
+      });
+    }
+    var unknown = document.getElementById('quranCardUnknownBtn');
+    if (unknown && itemAyah) {
+      unknown.addEventListener('click', function () {
+        var next = nextUnlearnedQuranAyah(surah, total, itemAyah);
+        state.quranCardAyah = next || null;
+        state.quranCardFlipped = false;
+        render();
+      });
+    }
+    var known = document.getElementById('quranCardKnownBtn');
+    if (known && itemAyah) {
+      known.addEventListener('click', function () {
+        markQuranAyahLearned(surah, itemAyah);
+        var next = nextUnlearnedQuranAyah(surah, total, itemAyah);
+        state.quranCardAyah = next || null;
+        state.quranCardFlipped = false;
+        render();
+      });
+    }
+  }
+
   // MARK: - Quran video
 
   var QURAN_VIDEO_W = 1080;
@@ -6544,8 +6735,9 @@
       var footnote = chapter.footnotes[a] || '';
       var ayahNote = quranNoteFor(n, a);
       var ayahBookmarked = isQuranBookmarked(n, a);
+      var ayahLearned = isQuranAyahLearned(n, a);
       ayahsHtml +=
-        '<article class="card quran-ayah' + (ayahBookmarked ? ' bookmarked' : '') + '" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
+        '<article class="card quran-ayah' + (ayahBookmarked ? ' bookmarked' : '') + (ayahLearned ? ' learned' : '') + '" id="quran-ayah-' + a + '" data-quran-ayah="' + a + '">' +
           '<div class="quran-ayah-top">' +
             '<span class="quran-ayah-medallion" aria-hidden="true"><span>' + a + '</span></span>' +
             '<div class="quran-ayah-actions">' +
@@ -6557,6 +6749,7 @@
               '<button type="button" class="quran-ayah-btn' + (ayahBookmarked ? ' active' : '') + '" data-quran-bookmark="' + a + '" aria-label="' + (ayahBookmarked ? 'Убрать из закладок аят ' : 'Добавить в закладки аят ') + n + ':' + a + '" aria-pressed="' + (ayahBookmarked ? 'true' : 'false') + '" title="Закладка">' + ICONS.bookmark + '</button>' +
             '</div>' +
           '</div>' +
+          (ayahLearned ? '<p class="quran-learned-mark">✓ Выучено</p>' : '') +
           '<p class="quran-ayah-arabic" lang="ar" dir="rtl">' + esc(arabic) + '</p>' +
           (translit ? '<p class="quran-ayah-translit">' + esc(translit) + '</p>' : '') +
           (translation ? '<p class="quran-ayah-translation">' + esc(translation) + '</p>' : '') +
@@ -6609,6 +6802,7 @@
           '<button type="button" class="btn quran-download-btn" id="quranDownloadBtn"><span>Скачать озвучку</span></button>' +
           '<button type="button" class="btn quran-download-remove" id="quranDownloadRemoveBtn" hidden>Удалить</button>' +
         '</div>' +
+        '<button type="button" class="btn quran-learn-btn" id="quranLearnCardsBtn">Учить карточками</button>' +
         '<button type="button" class="btn quran-video-btn" id="quranVideoBtn">' + ICONS.video + '<span>Видео с озвучкой</span></button>' +
       '</div>' +
       bismillahHtml +
@@ -6700,6 +6894,15 @@
     if (downloadRemoveBtn) {
       downloadRemoveBtn.addEventListener('click', function () {
         removeQuranSurahAudio(n, chapter.count);
+      });
+    }
+    var learnCardsBtn = document.getElementById('quranLearnCardsBtn');
+    if (learnCardsBtn) {
+      learnCardsBtn.addEventListener('click', function () {
+        state.quranCardAyah = null;
+        state.quranCardFlipped = false;
+        state.tab = 'qurancards';
+        render();
       });
     }
     var reciterSelect = document.getElementById('quranReciterSelect');
