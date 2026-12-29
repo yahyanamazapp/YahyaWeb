@@ -2301,6 +2301,51 @@ a.icon-btn {
   margin-bottom: 0;
 }
 
+.quran-note-card {
+  cursor: pointer;
+}
+
+.quran-note-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quran-note-card-title {
+  min-width: 0;
+}
+
+.quran-note-surah {
+  margin: 0;
+  color: var(--gold);
+}
+
+.quran-note-ref {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.quran-note-delete-btn {
+  flex: none;
+  color: var(--danger);
+  border-color: rgba(224, 122, 106, 0.4);
+}
+
+.quran-note-card-text {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.quran-note-translation {
+  margin: 10px 0 0;
+}
+
 .quran-search {
   border-radius: 999px;
 }
