@@ -2529,6 +2529,38 @@ a.icon-btn {
   justify-content: center;
 }
 
+.quran-repeat-left {
+  font-size: 12px;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.quran-repeat-options {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quran-repeat-option {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quran-repeat-option.active {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
 .quran-surah-search-btn {
   margin-left: auto;
   flex: none;
