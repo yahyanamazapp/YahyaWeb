@@ -8516,7 +8516,7 @@
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Данные</p>' +
-        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки и закладки к аятам, план чтения Корана с напоминанием, «Хатм», напоминания об азкарах и выбранный чтец.</p>' +
+        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, личные дуа, тасбих, заметки и закладки к аятам, выученные аяты, план чтения Корана с напоминанием, «Хатм», напоминания об азкарах и выбранный чтец.</p>' +
         '<div class="settings-group">' +
           '<button type="button" class="btn gold" id="exportDataBtn" style="width:100%">Сохранить данные</button>' +
           '<button type="button" class="btn" id="importDataBtn" style="width:100%">Загрузить данные</button>' +
@@ -8820,7 +8820,9 @@
       azkarNotif: !!state.azkarNotif,
       azkarMorning: normalizeClock(state.azkarMorning, 7),
       azkarEvening: normalizeClock(state.azkarEvening, 18),
-      quranReciter: currentQuranReciter()
+      quranReciter: currentQuranReciter(),
+      myDuas: normalizeMyDuas(state.myDuas),
+      quranLearnedAyahs: normalizeQuranLearnedAyahs(state.quranLearnedAyahs)
     };
     try {
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -8933,6 +8935,14 @@
         if (importedAzkarEvening) {
           state.azkarEvening = importedAzkarEvening;
           storeSet('azkarEvening', state.azkarEvening);
+        }
+        if (Array.isArray(data.myDuas)) {
+          state.myDuas = normalizeMyDuas(data.myDuas);
+          storeSet('myDuas', state.myDuas);
+        }
+        if (Array.isArray(data.quranLearnedAyahs)) {
+          state.quranLearnedAyahs = normalizeQuranLearnedAyahs(data.quranLearnedAyahs);
+          storeSet('quranLearnedAyahs', state.quranLearnedAyahs);
         }
         if (typeof data.quranReciter === 'string') {
           var importedReciterValid = false;
