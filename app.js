@@ -3920,7 +3920,7 @@
   var quranIndexPromise = null;
   var quranTextPromise = null;
   var QURAN_AUDIO_CACHE = 'yahya-quran-audio-v1';
-  var quranAudioState = { active: false, surah: 0, ayah: 0, el: null, repeat: false, objectUrl: '', token: 0 };
+  var quranAudioState = { active: false, surah: 0, ayah: 0, el: null, repeat: false, surahRepeat: false, objectUrl: '', token: 0 };
   var quranSleepState = { endsAt: 0, endTimer: 0, tickTimer: 0, fadeInterval: 0, fading: false, fadeStep: 0, fadeSteps: 25, fadeStartVol: 1 };
   var quranDownloadJob = null;
   var quranDownloaded = {};
@@ -4764,6 +4764,13 @@
       mainBtn.classList.toggle('active', mainActive);
       mainBtn.innerHTML = (mainActive ? ICONS.stop : ICONS.play) + '<span>' + (mainActive ? 'Стоп' : 'Слушать суру') + '</span>';
     }
+    var repeatSurahBtn = document.getElementById('quranRepeatSurahBtn');
+    if (repeatSurahBtn) {
+      var repeatSurahActive = quranAudioState.active && quranAudioState.surahRepeat && quranAudioState.surah === Number(state.quranSurah);
+      repeatSurahBtn.classList.toggle('active', repeatSurahActive);
+      repeatSurahBtn.setAttribute('aria-pressed', repeatSurahActive ? 'true' : 'false');
+      repeatSurahBtn.setAttribute('aria-label', repeatSurahActive ? 'Остановить повтор суры' : 'Повторять суру');
+    }
   }
 
   function highlightQuranAyah(surah, ayah, scroll) {
@@ -4799,6 +4806,7 @@
     quranAudioState.surah = 0;
     quranAudioState.ayah = 0;
     quranAudioState.repeat = false;
+    quranAudioState.surahRepeat = false;
     if (!keepSleepTimer) cancelQuranSleepTimer();
     var cards = document.querySelectorAll('#quranAyahList .quran-ayah.playing');
     for (var i = 0; i < cards.length; i++) cards[i].classList.remove('playing');
@@ -4823,6 +4831,11 @@
       if (quranAudioState.el !== audio || quranAudioState.token !== token) return;
       if (quranAudioState.repeat && quranAudioState.surah === surah && quranAudioState.ayah === ayah) {
         playQuranAyah(surah, ayah, false, true);
+        return;
+      }
+      if (quranAudioState.surahRepeat && quranAudioState.surah === surah) {
+        if (ayah < chapter.count) playQuranAyah(surah, ayah + 1, true);
+        else playQuranAyah(surah, 1, true);
         return;
       }
       if (autoNext && ayah < chapter.count) playQuranAyah(surah, ayah + 1, true);
@@ -4899,6 +4912,25 @@
     stopAudio();
     stopNameQueue();
     stopQuranAudio(true);
+    playQuranAyah(surah, 1, true);
+  }
+
+  function toggleQuranSurahRepeat(surah) {
+    if (quranAudioState.active && quranAudioState.surah === surah) {
+      if (quranAudioState.surahRepeat) {
+        stopQuranAudio();
+        return;
+      }
+      quranAudioState.surahRepeat = true;
+      quranAudioState.repeat = false;
+      if (quranAudioState.el) quranAudioState.el.loop = false;
+      updateQuranAudioButtons();
+      return;
+    }
+    stopAudio();
+    stopNameQueue();
+    stopQuranAudio(true);
+    quranAudioState.surahRepeat = true;
     playQuranAyah(surah, 1, true);
   }
 
@@ -6088,6 +6120,7 @@
       '</section>' +
       '<div class="quran-toolbar">' +
         '<button type="button" class="btn gold quran-toolbar-listen" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
+        '<button type="button" class="btn quran-surah-repeat-btn" id="quranRepeatSurahBtn" aria-label="Повторять суру" aria-pressed="false">' + ICONS.repeat + '<span>Повторять суру</span></button>' +
         '<button type="button" class="btn quran-sleep-btn" id="quranSleepBtn" aria-label="Таймер сна">' + ICONS.sleep + '<span>Таймер сна</span></button>' +
         '<div class="quran-stepper">' +
           '<button type="button" class="quran-step-btn" id="quranFontDown" aria-label="Уменьшить арабский текст">A−</button>' +
@@ -6127,6 +6160,12 @@
     if (listenSurah) {
       listenSurah.addEventListener('click', function () {
         toggleQuranSurahAudio(n);
+      });
+    }
+    var repeatSurahBtn = document.getElementById('quranRepeatSurahBtn');
+    if (repeatSurahBtn) {
+      repeatSurahBtn.addEventListener('click', function () {
+        toggleQuranSurahRepeat(n);
       });
     }
     var sleepBtn = document.getElementById('quranSleepBtn');

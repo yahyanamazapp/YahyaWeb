@@ -2478,6 +2478,11 @@ a.icon-btn {
   justify-content: center;
 }
 
+.quran-surah-repeat-btn {
+  flex: 0 0 auto;
+  justify-content: center;
+}
+
 .quran-sleep-btn span {
   font-variant-numeric: tabular-nums;
 }
