@@ -289,6 +289,14 @@
     return { hour: hour, minute: minute };
   }
 
+  function parseClockObject(value) {
+    if (!value || typeof value !== 'object') return null;
+    var hour = Number(value.hour);
+    var minute = Number(value.minute);
+    if (!isFinite(hour) || !isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return { hour: Math.floor(hour), minute: Math.floor(minute) };
+  }
+
   function normalizeAzkarProgress(value) {
     var result = { date: todayLocalKey(), morning: {}, evening: {} };
     if (!value || typeof value !== 'object') return result;
@@ -8231,7 +8239,7 @@
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Данные</p>' +
-        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки к аятам, закладки на аяты и план чтения Корана с напоминанием.</p>' +
+        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки и закладки к аятам, план чтения Корана с напоминанием, «Хатм», напоминания об азкарах и выбранный чтец.</p>' +
         '<div class="settings-group">' +
           '<button type="button" class="btn gold" id="exportDataBtn" style="width:100%">Сохранить данные</button>' +
           '<button type="button" class="btn" id="importDataBtn" style="width:100%">Загрузить данные</button>' +
@@ -8530,7 +8538,12 @@
       quranReadingPlan: normalizeQuranReadingPlan(state.quranReadingPlan),
       quranBookmarks: normalizeQuranBookmarks(state.quranBookmarks),
       quranPlanReminder: !!state.quranPlanReminder,
-      quranPlanReminderTime: normalizeClock(state.quranPlanReminderTime, 8)
+      quranPlanReminderTime: normalizeClock(state.quranPlanReminderTime, 8),
+      quranKhatm: normalizeQuranKhatm(state.quranKhatm),
+      azkarNotif: !!state.azkarNotif,
+      azkarMorning: normalizeClock(state.azkarMorning, 7),
+      azkarEvening: normalizeClock(state.azkarEvening, 18),
+      quranReciter: currentQuranReciter()
     };
     try {
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -8624,6 +8637,37 @@
           if (isFinite(reminderHour) && isFinite(reminderMinute) && reminderHour >= 0 && reminderHour <= 23 && reminderMinute >= 0 && reminderMinute <= 59) {
             state.quranPlanReminderTime = { hour: Math.floor(reminderHour), minute: Math.floor(reminderMinute) };
             storeSet('quranPlanReminderTime', state.quranPlanReminderTime);
+          }
+        }
+        if (Array.isArray(data.quranKhatm)) {
+          state.quranKhatm = normalizeQuranKhatm(data.quranKhatm);
+          saveQuranKhatm();
+        }
+        if (typeof data.azkarNotif === 'boolean') {
+          state.azkarNotif = data.azkarNotif;
+          storeSet('azkarNotif', state.azkarNotif);
+        }
+        var importedAzkarMorning = parseClockObject(data.azkarMorning);
+        if (importedAzkarMorning) {
+          state.azkarMorning = importedAzkarMorning;
+          storeSet('azkarMorning', state.azkarMorning);
+        }
+        var importedAzkarEvening = parseClockObject(data.azkarEvening);
+        if (importedAzkarEvening) {
+          state.azkarEvening = importedAzkarEvening;
+          storeSet('azkarEvening', state.azkarEvening);
+        }
+        if (typeof data.quranReciter === 'string') {
+          var importedReciterValid = false;
+          for (var qr = 0; qr < QURAN_RECITERS.length; qr++) {
+            if (QURAN_RECITERS[qr].id === data.quranReciter) {
+              importedReciterValid = true;
+              break;
+            }
+          }
+          if (importedReciterValid) {
+            state.quranReciter = data.quranReciter;
+            storeSet('quranReciter', state.quranReciter);
           }
         }
         if (reloadSchedule) {
