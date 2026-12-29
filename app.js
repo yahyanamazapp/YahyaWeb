@@ -7266,7 +7266,7 @@
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Данные</p>' +
-        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих.</p>' +
+        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки к аятам и план чтения Корана.</p>' +
         '<div class="settings-group">' +
           '<button type="button" class="btn gold" id="exportDataBtn" style="width:100%">Сохранить данные</button>' +
           '<button type="button" class="btn" id="importDataBtn" style="width:100%">Загрузить данные</button>' +
@@ -7541,7 +7541,9 @@
       gender: state.gender || '',
       hadithFavs: getHadithFavs(),
       duaFavs: getDuaFavs(),
-      tasbih: normalizeTasbih(state.tasbih)
+      tasbih: normalizeTasbih(state.tasbih),
+      quranNotes: normalizeQuranNotes(state.quranNotes),
+      quranReadingPlan: normalizeQuranReadingPlan(state.quranReadingPlan)
     };
     try {
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -7612,6 +7614,14 @@
         if (data.tasbih && typeof data.tasbih === 'object') {
           state.tasbih = normalizeTasbih(data.tasbih);
           storeSet('tasbih', state.tasbih);
+        }
+        if (data.quranNotes && typeof data.quranNotes === 'object' && !Array.isArray(data.quranNotes)) {
+          state.quranNotes = normalizeQuranNotes(data.quranNotes);
+          storeSet('quranNotes', state.quranNotes);
+        }
+        if (data.quranReadingPlan && typeof data.quranReadingPlan === 'object' && !Array.isArray(data.quranReadingPlan)) {
+          state.quranReadingPlan = normalizeQuranReadingPlan(data.quranReadingPlan);
+          storeSet('quranReadingPlan', state.quranReadingPlan);
         }
         if (reloadSchedule) {
           state.schedule = [];
