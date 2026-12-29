@@ -222,6 +222,7 @@
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m13.5 6.5 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.2L6 20V5.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     bookmarkFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.2L6 20V5.5a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 9.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>',
     whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 11.5a8.2 8.2 0 0 1-12.1 7.2L4.2 19.9l1.3-3.9A8.2 8.2 0 1 1 20.2 11.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.1 8.7c.2-.4.5-.5.8-.5h.4c.2 0 .4.1.5.4l.6 1.3c.1.3 0 .5-.2.7l-.4.4c.4.9 1.1 1.6 2 2l.4-.4c.2-.2.4-.3.7-.2l1.3.6c.3.1.4.3.4.5v.4c0 .3-.1.6-.5.7-.5.2-1.1.3-1.6.1-2.4-.6-4.3-2.5-4.9-4.9-.2-.5-.1-1.1.1-1.6Z" fill="currentColor"/></svg>',
@@ -2107,6 +2108,7 @@
     if (state.tab !== 'quran') {
       stopQuranAudio();
       clearQuranScrollTracking();
+      resetQuranSurahSearch();
     }
     if (state.tab === 'settings') renderSettings(view);
     else if (state.tab === 'search') renderSearch(view);
@@ -3924,6 +3926,7 @@
   var quranSleepState = { endsAt: 0, endTimer: 0, tickTimer: 0, fadeInterval: 0, fading: false, fadeStep: 0, fadeSteps: 25, fadeStartVol: 1 };
   var quranDownloadJob = null;
   var quranDownloaded = {};
+  var quranSurahSearch = { open: false, surah: 0, query: '', matches: [], index: -1 };
   var quranScrollHandler = null;
   var quranScrollTimer = 0;
 
@@ -5123,6 +5126,7 @@
     n = Number(n);
     if (!(n >= 1 && n <= 114)) return;
     stopQuranAudio();
+    resetQuranSurahSearch();
     state.quranSurah = n;
     state.quranAyah = ayah ? Number(ayah) : null;
     render();
@@ -6027,8 +6031,112 @@
     });
   }
 
+  function resetQuranSurahSearch() {
+    quranSurahSearch.open = false;
+    quranSurahSearch.surah = 0;
+    quranSurahSearch.query = '';
+    quranSurahSearch.matches = [];
+    quranSurahSearch.index = -1;
+  }
+
+  function computeQuranSurahMatches(chapter, query) {
+    var q = norm(query);
+    var out = [];
+    if (!q || !chapter) return out;
+    for (var a = 1; a <= chapter.count; a++) {
+      if ((chapter.hay[a] || '').indexOf(q) !== -1) out.push(a);
+    }
+    return out;
+  }
+
+  function quranSurahSearchCountText() {
+    if (!quranSurahSearch.open) return '';
+    if (!norm(quranSurahSearch.query)) return '';
+    if (!quranSurahSearch.matches.length) return 'Ничего не найдено';
+    var pos = quranSurahSearch.index >= 0 ? quranSurahSearch.index + 1 : 0;
+    return pos + ' / ' + quranSurahSearch.matches.length;
+  }
+
+  function updateQuranSurahSearchUi() {
+    var count = document.getElementById('quranSurahSearchCount');
+    if (count) count.textContent = quranSurahSearchCountText();
+    var prev = document.getElementById('quranSurahSearchPrev');
+    var next = document.getElementById('quranSurahSearchNext');
+    var has = quranSurahSearch.matches.length > 0;
+    if (prev) prev.disabled = !has;
+    if (next) next.disabled = !has;
+    var btn = document.getElementById('quranSurahSearchBtn');
+    if (btn) {
+      btn.classList.toggle('active', !!quranSurahSearch.open);
+      btn.setAttribute('aria-pressed', quranSurahSearch.open ? 'true' : 'false');
+    }
+    var bar = document.getElementById('quranSurahSearchBar');
+    if (bar) bar.hidden = !quranSurahSearch.open;
+  }
+
+  function applyQuranSurahSearchHighlight(scroll) {
+    var cards = document.querySelectorAll('#quranAyahList .quran-ayah');
+    var active = quranSurahSearch.open && norm(quranSurahSearch.query) ? quranSurahSearch.matches : [];
+    var current = quranSurahSearch.index >= 0 && active.length ? active[quranSurahSearch.index] : 0;
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var ay = Number(card.getAttribute('data-quran-ayah'));
+      var isMatch = active.indexOf(ay) !== -1;
+      card.classList.toggle('quran-search-match', isMatch);
+      card.classList.toggle('quran-search-current', isMatch && ay === current);
+      if (isMatch && ay === current && scroll && card.scrollIntoView) {
+        try { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        catch (e) { try { card.scrollIntoView(); } catch (e2) {} }
+      }
+    }
+  }
+
+  function openQuranSurahSearch() {
+    quranSurahSearch.open = true;
+    quranSurahSearch.surah = Number(state.quranSurah);
+    var bar = document.getElementById('quranSurahSearchBar');
+    if (bar) bar.hidden = false;
+    var input = document.getElementById('quranSurahSearchInput');
+    if (input) {
+      input.value = quranSurahSearch.query || '';
+      setTimeout(function () {
+        try { input.focus(); } catch (e) {}
+      }, 60);
+    }
+    updateQuranSurahSearchUi();
+  }
+
+  function closeQuranSurahSearch() {
+    quranSurahSearch.open = false;
+    quranSurahSearch.query = '';
+    quranSurahSearch.matches = [];
+    quranSurahSearch.index = -1;
+    var bar = document.getElementById('quranSurahSearchBar');
+    if (bar) bar.hidden = true;
+    var input = document.getElementById('quranSurahSearchInput');
+    if (input) input.value = '';
+    applyQuranSurahSearchHighlight(false);
+    updateQuranSurahSearchUi();
+  }
+
+  function toggleQuranSurahSearch() {
+    if (quranSurahSearch.open) closeQuranSurahSearch();
+    else openQuranSurahSearch();
+  }
+
+  function stepQuranSurahSearch(delta) {
+    if (!quranSurahSearch.matches.length) return;
+    var next = quranSurahSearch.index + delta;
+    if (next < 0) next = quranSurahSearch.matches.length - 1;
+    if (next >= quranSurahSearch.matches.length) next = 0;
+    quranSurahSearch.index = next;
+    applyQuranSurahSearchHighlight(true);
+    updateQuranSurahSearchUi();
+  }
+
   function renderQuranSurah(root) {
     var n = Number(state.quranSurah);
+    if (quranSurahSearch.surah && quranSurahSearch.surah !== n) resetQuranSurahSearch();
     var meta = findQuranSurahMeta(n);
     var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[n] : null;
     if (!chapter) {
@@ -6109,6 +6217,14 @@
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '</button>' +
         '<h1>Коран</h1>' +
+        '<button type="button" class="icon-btn plain quran-surah-search-btn' + (quranSurahSearch.open ? ' active' : '') + '" id="quranSurahSearchBtn" aria-label="Поиск по аятам" aria-pressed="' + (quranSurahSearch.open ? 'true' : 'false') + '">' + ICONS.search + '</button>' +
+      '</div>' +
+      '<div class="quran-surah-search-bar" id="quranSurahSearchBar"' + (quranSurahSearch.open ? '' : ' hidden') + '>' +
+        '<input class="search-input quran-surah-search-input" id="quranSurahSearchInput" type="search" placeholder="Поиск по суре" value="' + esc(quranSurahSearch.query) + '" autocomplete="off">' +
+        '<span class="quran-surah-search-count" id="quranSurahSearchCount">' + esc(quranSurahSearchCountText()) + '</span>' +
+        '<button type="button" class="icon-btn plain quran-surah-search-nav" id="quranSurahSearchPrev" aria-label="Предыдущее совпадение"' + (quranSurahSearch.matches.length ? '' : ' disabled') + '>↑</button>' +
+        '<button type="button" class="icon-btn plain quran-surah-search-nav" id="quranSurahSearchNext" aria-label="Следующее совпадение"' + (quranSurahSearch.matches.length ? '' : ' disabled') + '>↓</button>' +
+        '<button type="button" class="icon-btn plain quran-surah-search-close" id="quranSurahSearchClose" aria-label="Закрыть поиск">✕</button>' +
       '</div>' +
       '<section class="quran-cover">' +
         '<div class="quran-ornament" aria-hidden="true"><span></span><em></em><span></span></div>' +
@@ -6160,6 +6276,42 @@
     if (listenSurah) {
       listenSurah.addEventListener('click', function () {
         toggleQuranSurahAudio(n);
+      });
+    }
+    var searchBtn = document.getElementById('quranSurahSearchBtn');
+    if (searchBtn) {
+      searchBtn.addEventListener('click', function () {
+        toggleQuranSurahSearch();
+      });
+    }
+    var searchInput = document.getElementById('quranSurahSearchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', function (event) {
+        quranSurahSearch.open = true;
+        quranSurahSearch.surah = n;
+        quranSurahSearch.query = event.target.value;
+        quranSurahSearch.matches = computeQuranSurahMatches(chapter, quranSurahSearch.query);
+        quranSurahSearch.index = quranSurahSearch.matches.length ? 0 : -1;
+        applyQuranSurahSearchHighlight(true);
+        updateQuranSurahSearchUi();
+      });
+    }
+    var searchPrev = document.getElementById('quranSurahSearchPrev');
+    if (searchPrev) {
+      searchPrev.addEventListener('click', function () {
+        stepQuranSurahSearch(-1);
+      });
+    }
+    var searchNext = document.getElementById('quranSurahSearchNext');
+    if (searchNext) {
+      searchNext.addEventListener('click', function () {
+        stepQuranSurahSearch(1);
+      });
+    }
+    var searchClose = document.getElementById('quranSurahSearchClose');
+    if (searchClose) {
+      searchClose.addEventListener('click', function () {
+        closeQuranSurahSearch();
       });
     }
     var repeatSurahBtn = document.getElementById('quranRepeatSurahBtn');
@@ -6312,6 +6464,10 @@
     refreshQuranDownloadState(n, chapter.count);
     if (quranAudioState.active && quranAudioState.surah === n) {
       highlightQuranAyah(n, quranAudioState.ayah, false);
+    }
+    if (quranSurahSearch.open && quranSurahSearch.surah === n) {
+      updateQuranSurahSearchUi();
+      applyQuranSurahSearchHighlight(false);
     }
   }
 
