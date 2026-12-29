@@ -2752,6 +2752,131 @@ a.icon-btn {
   white-space: nowrap;
 }
 
+.quran-khatm-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.quran-khatm-ring {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+}
+
+.quran-khatm-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.quran-khatm-ring-center {
+  position: relative;
+  z-index: 1;
+}
+
+.quran-khatm-percent {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.quran-khatm-count {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.quran-khatm-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.quran-khatm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.quran-khatm-row:last-child {
+  border-bottom: 0;
+}
+
+.quran-khatm-row.read {
+  background: rgba(233, 195, 117, 0.1);
+  color: var(--gold);
+}
+
+.quran-khatm-num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.quran-khatm-row.read .quran-khatm-num {
+  border-color: rgba(233, 195, 117, 0.6);
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.quran-khatm-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quran-khatm-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 700;
+  color: transparent;
+}
+
+.quran-khatm-row.read .quran-khatm-mark {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.quran-khatm-reset {
+  width: 100%;
+  justify-content: center;
+}
+
 .quran-ayah-top {
   display: flex;
   align-items: center;

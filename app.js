@@ -360,6 +360,7 @@
     quranReadingPlan: normalizeQuranReadingPlan(storeGet('quranReadingPlan', null)),
     quranNotes: normalizeQuranNotes(storeGet('quranNotes', null)),
     quranBookmarks: normalizeQuranBookmarks(storeGet('quranBookmarks', null)),
+    quranKhatm: normalizeQuranKhatm(storeGet('quranKhatm', null)),
     tasbih: normalizeTasbih(storeGet('tasbih', null)),
     azkars: [],
     azkarProgress: normalizeAzkarProgress(storeGet('azkarProgress', null)),
@@ -2119,6 +2120,7 @@
     else if (state.tab === 'quranplan') renderQuranPlan(view);
     else if (state.tab === 'quranbookmarks') renderQuranBookmarks(view);
     else if (state.tab === 'qurandownloads') renderQuranDownloads(view);
+    else if (state.tab === 'qurankhatm') renderQuranKhatm(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -4139,6 +4141,21 @@
     return out;
   }
 
+  function normalizeQuranKhatm(value) {
+    var out = [];
+    if (!Array.isArray(value)) return out;
+    for (var i = 0; i < value.length; i++) {
+      var n = Math.floor(Number(value[i]));
+      if (n >= 1 && n <= 114 && out.indexOf(n) === -1) out.push(n);
+    }
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  function saveQuranKhatm() {
+    storeSet('quranKhatm', state.quranKhatm);
+  }
+
   function quranBookmarkKey(surah, ayah) {
     return Number(surah) + ':' + Number(ayah);
   }
@@ -5102,6 +5119,7 @@
         '<button type="button" class="btn" id="quranPlanBtn"><span>План чтения</span></button>' +
         '<button type="button" class="btn" id="quranBookmarksBtn"><span>Закладки</span></button>' +
         '<button type="button" class="btn" id="quranDownloadsBtn"><span>Скачанные суры</span></button>' +
+        '<button type="button" class="btn" id="quranKhatmBtn"><span>Хатм</span></button>' +
       '</div>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
@@ -5138,6 +5156,13 @@
     if (downloadsBtn) {
       downloadsBtn.addEventListener('click', function () {
         state.tab = 'qurandownloads';
+        render();
+      });
+    }
+    var khatmBtn = document.getElementById('quranKhatmBtn');
+    if (khatmBtn) {
+      khatmBtn.addEventListener('click', function () {
+        state.tab = 'qurankhatm';
         render();
       });
     }
@@ -5631,6 +5656,134 @@
         });
       }
     });
+  }
+
+  var QURAN_KHATM_TOTAL = 114;
+  var QURAN_KHATM_RADIUS = 54;
+  var QURAN_KHATM_LENGTH = 2 * Math.PI * QURAN_KHATM_RADIUS;
+
+  function quranKhatmCountLabel(done) {
+    return 'Прочитано ' + done + ' из ' + QURAN_KHATM_TOTAL;
+  }
+
+  function updateQuranKhatmUi() {
+    var done = state.quranKhatm.length;
+    var frac = Math.max(0, Math.min(1, done / QURAN_KHATM_TOTAL));
+    var count = document.getElementById('quranKhatmCount');
+    if (count) count.textContent = quranKhatmCountLabel(done);
+    var percent = document.getElementById('quranKhatmPercent');
+    if (percent) percent.textContent = Math.round(frac * 100) + '%';
+    var ring = document.getElementById('quranKhatmRing');
+    if (ring) ring.setAttribute('stroke-dashoffset', String(QURAN_KHATM_LENGTH * (1 - frac)));
+    var rows = document.querySelectorAll('[data-quran-khatm]');
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var n = Number(row.getAttribute('data-quran-khatm'));
+      var read = state.quranKhatm.indexOf(n) !== -1;
+      row.classList.toggle('read', read);
+      row.setAttribute('aria-pressed', read ? 'true' : 'false');
+      var mark = row.querySelector('.quran-khatm-mark');
+      if (mark) mark.textContent = read ? '✓' : '';
+    }
+  }
+
+  function renderQuranKhatm(root) {
+    if (!state.quranSurahs.length) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranKhatmBackBtn" aria-label="Назад">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</button>' +
+          '<h1>Хатм</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranKhatmLoading">Загрузка…</div>';
+      var loadingBack = document.getElementById('quranKhatmBackBtn');
+      if (loadingBack) {
+        loadingBack.addEventListener('click', function () {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+          render();
+        });
+      }
+      loadQuranIndex().then(function () {
+        if (state.tab === 'qurankhatm') render();
+      }).catch(function () {
+        if (state.tab !== 'qurankhatm') return;
+        var loading = document.getElementById('quranKhatmLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить список сур. Проверьте интернет.';
+      });
+      return;
+    }
+    var done = state.quranKhatm.length;
+    var frac = Math.max(0, Math.min(1, done / QURAN_KHATM_TOTAL));
+    var rowsHtml = '';
+    for (var i = 0; i < state.quranSurahs.length; i++) {
+      var surah = state.quranSurahs[i];
+      if (!surah || !surah.n) continue;
+      var n = Number(surah.n);
+      var read = state.quranKhatm.indexOf(n) !== -1;
+      rowsHtml +=
+        '<button type="button" class="quran-khatm-row' + (read ? ' read' : '') + '" data-quran-khatm="' + esc(n) + '" aria-pressed="' + (read ? 'true' : 'false') + '">' +
+          '<span class="quran-khatm-num">' + esc(n) + '</span>' +
+          '<span class="quran-khatm-name">' + esc(surah.name) + '</span>' +
+          '<span class="quran-khatm-mark" aria-hidden="true">' + (read ? '✓' : '') + '</span>' +
+        '</button>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranKhatmBackBtn" aria-label="Назад">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
+        '<h1>Хатм</h1>' +
+      '</div>' +
+      '<div class="card quran-khatm-progress">' +
+        '<div class="quran-khatm-ring">' +
+          '<svg viewBox="0 0 140 140" aria-hidden="true">' +
+            '<circle class="ring-track" cx="70" cy="70" r="' + QURAN_KHATM_RADIUS + '"></circle>' +
+            '<circle class="ring-progress" id="quranKhatmRing" cx="70" cy="70" r="' + QURAN_KHATM_RADIUS + '" stroke-dasharray="' + QURAN_KHATM_LENGTH + '" stroke-dashoffset="' + (QURAN_KHATM_LENGTH * (1 - frac)) + '"></circle>' +
+          '</svg>' +
+          '<div class="quran-khatm-ring-center">' +
+            '<span class="quran-khatm-percent" id="quranKhatmPercent">' + Math.round(frac * 100) + '%</span>' +
+          '</div>' +
+        '</div>' +
+        '<p class="quran-khatm-count" id="quranKhatmCount">' + esc(quranKhatmCountLabel(done)) + '</p>' +
+      '</div>' +
+      '<div class="card quran-khatm-list">' + rowsHtml + '</div>' +
+      '<button type="button" class="btn quran-khatm-reset" id="quranKhatmResetBtn">Сбросить прогресс</button>';
+
+    var back = document.getElementById('quranKhatmBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        state.tab = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        render();
+      });
+    }
+    var rows = root.querySelectorAll('[data-quran-khatm]');
+    for (var r = 0; r < rows.length; r++) {
+      rows[r].addEventListener('click', function (event) {
+        var surahNumber = Number(event.currentTarget.getAttribute('data-quran-khatm'));
+        if (!(surahNumber >= 1 && surahNumber <= 114)) return;
+        var index = state.quranKhatm.indexOf(surahNumber);
+        if (index === -1) state.quranKhatm.push(surahNumber);
+        else state.quranKhatm.splice(index, 1);
+        state.quranKhatm.sort(function (a, b) { return a - b; });
+        saveQuranKhatm();
+        updateQuranKhatmUi();
+      });
+    }
+    var resetBtn = document.getElementById('quranKhatmResetBtn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        if (!state.quranKhatm.length) return;
+        if (!window.confirm('Сбросить отметки прочитанных сур?')) return;
+        state.quranKhatm = [];
+        saveQuranKhatm();
+        render();
+      });
+    }
   }
 
   // MARK: - Quran video
