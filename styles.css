@@ -2726,6 +2726,86 @@ a.icon-btn {
   justify-content: center;
 }
 
+.quran-quiz-open {
+  width: 100%;
+  justify-content: center;
+}
+
+.quran-quiz-card {
+  text-align: center;
+}
+
+.quran-quiz-translation {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.quran-quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quran-quiz-option {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.quran-quiz-option:disabled {
+  cursor: default;
+}
+
+.quran-quiz-option-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: "Geeza Pro", "Noto Naskh Arabic", "Al Bayan", serif;
+  font-size: 22px;
+  line-height: 1.6;
+}
+
+.quran-quiz-option.correct {
+  border-color: var(--emerald);
+  background: rgba(55, 163, 118, 0.16);
+}
+
+.quran-quiz-option.wrong {
+  border-color: var(--danger);
+  background: rgba(224, 122, 106, 0.14);
+}
+
+.quran-quiz-next,
+.quran-quiz-again {
+  width: 100%;
+  justify-content: center;
+}
+
+.quran-quiz-next[hidden] {
+  display: none;
+}
+
+.quran-quiz-result {
+  text-align: center;
+}
+
+.quran-quiz-score {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
 .quran-ayah.learned {
   border-color: rgba(55, 163, 118, 0.45);
 }

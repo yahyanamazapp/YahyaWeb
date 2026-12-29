@@ -2144,6 +2144,7 @@
     else if (state.tab === 'quranstats') renderQuranStats(view);
     else if (state.tab === 'quransearch') renderQuranSearch(view);
     else if (state.tab === 'qurancards') renderQuranCards(view);
+    else if (state.tab === 'quranquiz') renderQuranQuiz(view);
     else if (state.tab === 'names') renderNames(view);
     else if (state.tab === 'namecards') renderNameCards(view);
     else if (state.tab === 'month') renderMonth(view);
@@ -5222,6 +5223,7 @@
         '<button type="button" class="btn" id="quranDownloadsBtn"><span>Скачанные суры</span></button>' +
         '<button type="button" class="btn" id="quranKhatmBtn"><span>Хатм</span></button>' +
         '<button type="button" class="btn" id="quranStatsBtn"><span>Статистика</span></button>' +
+        '<button type="button" class="btn" id="quranQuizBtn"><span>Проверить знания</span></button>' +
       '</div>' +
       '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Найти суру по названию или номеру" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
@@ -5286,6 +5288,17 @@
     if (statsBtn) {
       statsBtn.addEventListener('click', function () {
         state.tab = 'quranstats';
+        render();
+      });
+    }
+    var quizBtn = document.getElementById('quranQuizBtn');
+    if (quizBtn) {
+      quizBtn.addEventListener('click', function () {
+        quranQuiz = null;
+        quranQuizFrom = 'quran';
+        state.quranSurah = null;
+        state.quranAyah = null;
+        state.tab = 'quranquiz';
         render();
       });
     }
@@ -6389,8 +6402,19 @@
       '</div>' +
       '<div class="name-cards-progress">Выучено ' + esc(done) + ' из ' + esc(total) + '</div>' +
       '<div class="name-cards-track"><div class="name-cards-fill" style="width:' + percent + '%"></div></div>' +
-      cardHtml;
+      cardHtml +
+      '<button type="button" class="btn quran-quiz-open" id="quranCardsQuizBtn">Проверить знания</button>';
 
+    var cardsQuizBtn = document.getElementById('quranCardsQuizBtn');
+    if (cardsQuizBtn) {
+      cardsQuizBtn.addEventListener('click', function () {
+        quranQuiz = null;
+        quranQuizFrom = 'qurancards';
+        state.quranCardFlipped = false;
+        state.tab = 'quranquiz';
+        render();
+      });
+    }
     var back = document.getElementById('quranCardsBackBtn');
     if (back) {
       back.addEventListener('click', function () {
@@ -6424,6 +6448,216 @@
         var next = nextUnlearnedQuranAyah(surah, total, itemAyah);
         state.quranCardAyah = next || null;
         state.quranCardFlipped = false;
+        render();
+      });
+    }
+  }
+
+  // MARK: - Quran knowledge quiz
+
+  var quranQuiz = null;
+  var quranQuizFrom = 'quran';
+
+  function quranLearnedAyahEntries() {
+    var out = [];
+    var list = normalizeQuranLearnedAyahs(state.quranLearnedAyahs);
+    for (var i = 0; i < list.length; i++) {
+      var parts = list[i].split(':');
+      var surah = Number(parts[0]);
+      var ayah = Number(parts[1]);
+      var chapter = state.quranData && state.quranData.chapters ? state.quranData.chapters[surah] : null;
+      if (!chapter) continue;
+      var arabic = chapter.arabic && chapter.arabic[ayah] ? String(chapter.arabic[ayah]).trim() : '';
+      var translation = chapter.translation && chapter.translation[ayah] ? String(chapter.translation[ayah]).trim() : '';
+      if (!arabic || !translation) continue;
+      out.push({ surah: surah, ayah: ayah, arabic: arabic, translation: translation });
+    }
+    return out;
+  }
+
+  function buildQuranQuiz() {
+    var learned = quranLearnedAyahEntries();
+    if (learned.length < 4) return null;
+    var chapters = state.quranData && state.quranData.chapters ? state.quranData.chapters : null;
+    if (!chapters) return null;
+    var items = [];
+    for (var i = 0; i < learned.length; i++) {
+      var entry = learned[i];
+      var options = [entry.arabic];
+      var guard = 0;
+      while (options.length < 4 && guard < 200) {
+        guard += 1;
+        var s = 1 + Math.floor(Math.random() * 114);
+        var chapter = chapters[s];
+        if (!chapter || !(chapter.count > 0)) continue;
+        var a = 1 + Math.floor(Math.random() * chapter.count);
+        var text = chapter.arabic && chapter.arabic[a] ? String(chapter.arabic[a]).trim() : '';
+        if (!text || options.indexOf(text) !== -1) continue;
+        options.push(text);
+      }
+      if (options.length < 4) continue;
+      for (var j = options.length - 1; j > 0; j--) {
+        var k = Math.floor(Math.random() * (j + 1));
+        var tmp = options[j];
+        options[j] = options[k];
+        options[k] = tmp;
+      }
+      items.push({
+        surah: entry.surah,
+        ayah: entry.ayah,
+        translation: entry.translation,
+        options: options,
+        correctIndex: options.indexOf(entry.arabic)
+      });
+    }
+    if (!items.length) return null;
+    for (var q = items.length - 1; q > 0; q--) {
+      var r = Math.floor(Math.random() * (q + 1));
+      var t = items[q];
+      items[q] = items[r];
+      items[r] = t;
+    }
+    return { items: items, index: 0, correct: 0, answered: false, chosen: -1, done: false };
+  }
+
+  function renderQuranQuiz(root) {
+    var ready = !!(state.quranSurahs.length && state.quranData && state.quranData.chapters);
+    var backSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    function bindQuizBack() {
+      var back = document.getElementById('quranQuizBackBtn');
+      if (!back) return;
+      back.addEventListener('click', function () {
+        if (quranQuizFrom === 'qurancards' && Number(state.quranSurah) >= 1) {
+          state.tab = 'qurancards';
+        } else {
+          state.tab = 'quran';
+          state.quranSurah = null;
+          state.quranAyah = null;
+        }
+        render();
+      });
+    }
+    if (!ready) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranQuizBackBtn" aria-label="Назад">' + backSvg + '</button>' +
+          '<h1>Проверка знаний</h1>' +
+        '</div>' +
+        '<div class="empty" id="quranQuizLoading">Загрузка аятов…</div>';
+      bindQuizBack();
+      Promise.all([
+        state.quranSurahs.length ? Promise.resolve() : loadQuranIndex(),
+        state.quranData && state.quranData.chapters ? Promise.resolve() : loadQuranText()
+      ]).then(function () {
+        if (state.tab === 'quranquiz') render();
+      }).catch(function () {
+        if (state.tab !== 'quranquiz') return;
+        var loading = document.getElementById('quranQuizLoading');
+        if (loading) loading.textContent = 'Не удалось загрузить аяты. Проверьте интернет и попробуйте снова.';
+      });
+      return;
+    }
+    if (!quranQuiz) quranQuiz = buildQuranQuiz();
+    if (!quranQuiz) {
+      root.innerHTML =
+        '<div class="view-head">' +
+          '<button type="button" class="icon-btn plain" id="quranQuizBackBtn" aria-label="Назад">' + backSvg + '</button>' +
+          '<h1>Проверка знаний</h1>' +
+        '</div>' +
+        '<div class="empty">Чтобы пройти проверку знаний, выучите хотя бы четыре аята в тренажёре «Учить карточками» — они появятся здесь.</div>';
+      bindQuizBack();
+      return;
+    }
+    var total = quranQuiz.items.length;
+    var done = quranQuiz.done;
+    var questionNumber = done ? total : quranQuiz.index + 1;
+    var percent = total ? Math.round(questionNumber * 100 / total) : 0;
+    var body = '';
+    if (done) {
+      body =
+        '<div class="card quran-quiz-result">' +
+          '<p class="eyebrow">Результат</p>' +
+          '<p class="quran-quiz-score">Правильно ' + esc(quranQuiz.correct) + ' из ' + esc(total) + '</p>' +
+        '</div>' +
+        '<button type="button" class="btn gold quran-quiz-again" id="quranQuizAgainBtn">Ещё раз</button>';
+    } else {
+      var item = quranQuiz.items[quranQuiz.index];
+      var optionsHtml = '';
+      for (var i = 0; i < item.options.length; i++) {
+        var cls = 'quran-quiz-option';
+        if (quranQuiz.answered) {
+          if (i === item.correctIndex) cls += ' correct';
+          else if (i === quranQuiz.chosen) cls += ' wrong';
+        }
+        optionsHtml +=
+          '<button type="button" class="' + cls + '" data-quran-quiz-option="' + i + '"' + (quranQuiz.answered ? ' disabled' : '') + '>' +
+            '<span class="quran-quiz-option-text" lang="ar" dir="rtl">' + esc(item.options[i]) + '</span>' +
+          '</button>';
+      }
+      var isLast = quranQuiz.index + 1 >= total;
+      body =
+        '<div class="card quran-quiz-card">' +
+          '<p class="eyebrow">Перевод аята</p>' +
+          '<p class="quran-quiz-translation">' + escBr(item.translation) + '</p>' +
+        '</div>' +
+        '<div class="quran-quiz-options">' + optionsHtml + '</div>' +
+        '<button type="button" class="btn gold quran-quiz-next" id="quranQuizNextBtn"' + (quranQuiz.answered ? '' : ' hidden') + '>' + (isLast ? 'Результат' : 'Дальше') + '</button>';
+    }
+    root.innerHTML =
+      '<div class="view-head">' +
+        '<button type="button" class="icon-btn plain" id="quranQuizBackBtn" aria-label="Назад">' + backSvg + '</button>' +
+        '<h1>Проверка знаний</h1>' +
+      '</div>' +
+      '<div class="name-cards-progress">Вопрос ' + esc(questionNumber) + ' из ' + esc(total) + '</div>' +
+      '<div class="name-cards-track"><div class="name-cards-fill" style="width:' + percent + '%"></div></div>' +
+      body;
+    bindQuizBack();
+    if (done) {
+      var againBtn = document.getElementById('quranQuizAgainBtn');
+      if (againBtn) {
+        againBtn.addEventListener('click', function () {
+          quranQuiz = buildQuranQuiz();
+          render();
+        });
+      }
+      return;
+    }
+    function applyQuizAnswerDom() {
+      var current = quranQuiz.items[quranQuiz.index];
+      var optionButtons = root.querySelectorAll('[data-quran-quiz-option]');
+      for (var b = 0; b < optionButtons.length; b++) {
+        var idx = Number(optionButtons[b].getAttribute('data-quran-quiz-option'));
+        optionButtons[b].disabled = true;
+        optionButtons[b].classList.toggle('correct', idx === current.correctIndex);
+        optionButtons[b].classList.toggle('wrong', idx === quranQuiz.chosen && idx !== current.correctIndex);
+      }
+      var nextBtn = document.getElementById('quranQuizNextBtn');
+      if (nextBtn) nextBtn.hidden = false;
+    }
+    var optionButtons = root.querySelectorAll('[data-quran-quiz-option]');
+    for (var o = 0; o < optionButtons.length; o++) {
+      optionButtons[o].addEventListener('click', function (event) {
+        if (!quranQuiz || quranQuiz.done || quranQuiz.answered) return;
+        var chosen = Number(event.currentTarget.getAttribute('data-quran-quiz-option'));
+        var current = quranQuiz.items[quranQuiz.index];
+        if (!current || !(chosen >= 0 && chosen < current.options.length)) return;
+        quranQuiz.answered = true;
+        quranQuiz.chosen = chosen;
+        if (chosen === current.correctIndex) quranQuiz.correct += 1;
+        applyQuizAnswerDom();
+      });
+    }
+    var nextBtn = document.getElementById('quranQuizNextBtn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', function () {
+        if (!quranQuiz || quranQuiz.done || !quranQuiz.answered) return;
+        if (quranQuiz.index + 1 >= quranQuiz.items.length) {
+          quranQuiz.done = true;
+        } else {
+          quranQuiz.index += 1;
+          quranQuiz.answered = false;
+          quranQuiz.chosen = -1;
+        }
         render();
       });
     }
