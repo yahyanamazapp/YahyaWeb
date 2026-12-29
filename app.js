@@ -1161,6 +1161,37 @@
     ctx.closePath();
   }
 
+  function drawCardLogo(ctx, logo, cx, cy, r) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.32)';
+    ctx.shadowBlur = Math.round(r * 0.4);
+    ctx.shadowOffsetY = Math.round(r * 0.12);
+    ctx.fillStyle = '#0b2b1e';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    if (logo) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(logo, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(233,195,117,0.62)';
+    ctx.lineWidth = r >= 80 ? 4 : 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(233,195,117,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + Math.round(r * 0.14), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   function wrapLines(ctx, text, maxWidth) {
     var words = String(text || '').split(/\s+/).filter(Boolean);
     var lines = [];
@@ -1214,32 +1245,19 @@
       canvasRoundRect(ctx, 46, 46, 988, 1828, 44);
       ctx.stroke();
 
-      if (logo) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(540, 240, 96, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(logo, 444, 144, 192, 192);
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(233,195,117,0.6)';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(540, 240, 96, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      drawCardLogo(ctx, logo, 540, 242, 104);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(233,195,117,0.85)';
       ctx.font = '600 24px -apple-system, "SF Pro Text", Arial, sans-serif';
-      ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 392);
+      ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 406);
 
       var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
       var arabicFont = '"Geeza Pro", "Noto Naskh Arabic", serif';
       var maxWidth = 860;
-      var top = 450;
-      var bottom = 1720;
+      var top = 460;
+      var bottom = 1714;
 
       function buildBlocks(scale) {
         var list = [];
@@ -1329,8 +1347,8 @@
       var scale = 1;
       var layout = prepare(scale);
       var available = bottom - top;
-      while (scale > 0.5 && layout.totalHeight > available) {
-        scale -= 0.04;
+      while (layout.totalHeight > available && scale > 0.12) {
+        scale = Math.max(0.12, scale - 0.04);
         layout = prepare(scale);
       }
       var prepared = layout.prepared;
@@ -1982,33 +2000,20 @@
       canvasRoundRect(ctx, 30, 30, size - 60, size - 60, 40);
       ctx.stroke();
 
-      if (logo) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(540, 140, 52, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(logo, 488, 88, 104, 104);
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(233,195,117,0.6)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(540, 140, 52, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      drawCardLogo(ctx, logo, 540, 150, 64);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(233,195,117,0.85)';
       ctx.font = '600 22px -apple-system, "SF Pro Text", Arial, sans-serif';
       var eyebrow = kind === 'hadith' ? 'ХАДИС' : (kind === 'name' ? 'ИМЯ АЛЛАХА' : (/^Коран/i.test(String(item.source || '')) ? 'АЯТ ИЗ КОРАНА' : 'ДУА'));
-      ctx.fillText(eyebrow, 540, 232);
+      ctx.fillText(eyebrow, 540, 256);
 
       var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
       var arabicFont = '"Geeza Pro", "Noto Naskh Arabic", serif';
       var maxWidth = 880;
-      var top = 296;
-      var bottom = 928;
+      var top = 306;
+      var bottom = 922;
 
       function buildBlocks(scale) {
         var list = [];
@@ -2053,8 +2058,8 @@
       var scale = 1;
       var layout = prepare(scale);
       var available = bottom - top;
-      while (scale > 0.45 && layout.totalHeight > available) {
-        scale -= 0.04;
+      while (layout.totalHeight > available && scale > 0.12) {
+        scale = Math.max(0.12, scale - 0.04);
         layout = prepare(scale);
       }
       var prepared = layout.prepared;
@@ -6325,27 +6330,14 @@
     canvasRoundRect(ctx, 46, 46, 988, 1828, 44);
     ctx.stroke();
 
-    if (logo) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(540, 222, 86, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(logo, 454, 136, 172, 172);
-      ctx.restore();
-      ctx.strokeStyle = 'rgba(233,195,117,0.6)';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(540, 222, 86, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    drawCardLogo(ctx, logo, 540, 226, 92);
 
     var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(233,195,117,0.85)';
     ctx.font = '600 22px ' + sans;
-    ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 344);
+    ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 364);
 
     var title = 'Сура «' + (meta && meta.name ? meta.name : surahNumber) + '»';
     var titleSize = 38;
@@ -6355,7 +6347,7 @@
       ctx.font = '700 ' + titleSize + 'px ' + sans;
     }
     ctx.fillStyle = '#e9c375';
-    ctx.fillText(title, 540, 400);
+    ctx.fillText(title, 540, 418);
 
     ctx.fillStyle = 'rgba(233,195,117,0.9)';
     ctx.font = '700 30px ' + sans;
@@ -6371,7 +6363,7 @@
     var sans = '-apple-system, "SF Pro Text", Arial, sans-serif';
     var arabicFont = '"Geeza Pro", "Noto Naskh Arabic", "Al Bayan", serif';
     var maxWidth = 860;
-    var top = 462;
+    var top = 474;
     var bottom = 1688;
     var available = bottom - top;
     var totalCount = chapter.count || 0;
@@ -6435,16 +6427,16 @@
     var withTranslation = !!translationText;
     var withTranscription = !!transcriptionText;
     var result = layout(scale, withTranslation, withTranscription);
-    while (scale > 0.32 && result.totalHeight > available) {
-      scale -= 0.04;
+    while (result.totalHeight > available && scale > 0.12) {
+      scale = Math.max(0.12, scale - 0.04);
       result = layout(scale, withTranslation, withTranscription);
     }
     if (result.totalHeight > available && withTranslation) {
       withTranslation = false;
       scale = 1;
       result = layout(scale, withTranslation, withTranscription);
-      while (scale > 0.3 && result.totalHeight > available) {
-        scale -= 0.04;
+      while (result.totalHeight > available && scale > 0.12) {
+        scale = Math.max(0.12, scale - 0.04);
         result = layout(scale, withTranslation, withTranscription);
       }
     }
