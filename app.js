@@ -8028,7 +8028,7 @@
       '</div>' +
       '<div class="card">' +
         '<p class="eyebrow">Данные</p>' +
-        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки к аятам и план чтения Корана.</p>' +
+        '<p class="hint" style="padding:0 0 8px">Город, метод расчёта, пол, избранные хадисы и дуа, тасбих, заметки к аятам, закладки на аяты и план чтения Корана с напоминанием.</p>' +
         '<div class="settings-group">' +
           '<button type="button" class="btn gold" id="exportDataBtn" style="width:100%">Сохранить данные</button>' +
           '<button type="button" class="btn" id="importDataBtn" style="width:100%">Загрузить данные</button>' +
@@ -8324,7 +8324,10 @@
       duaFavs: getDuaFavs(),
       tasbih: normalizeTasbih(state.tasbih),
       quranNotes: normalizeQuranNotes(state.quranNotes),
-      quranReadingPlan: normalizeQuranReadingPlan(state.quranReadingPlan)
+      quranReadingPlan: normalizeQuranReadingPlan(state.quranReadingPlan),
+      quranBookmarks: normalizeQuranBookmarks(state.quranBookmarks),
+      quranPlanReminder: !!state.quranPlanReminder,
+      quranPlanReminderTime: normalizeClock(state.quranPlanReminderTime, 8)
     };
     try {
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -8403,6 +8406,22 @@
         if (data.quranReadingPlan && typeof data.quranReadingPlan === 'object' && !Array.isArray(data.quranReadingPlan)) {
           state.quranReadingPlan = normalizeQuranReadingPlan(data.quranReadingPlan);
           storeSet('quranReadingPlan', state.quranReadingPlan);
+        }
+        if (Array.isArray(data.quranBookmarks)) {
+          state.quranBookmarks = normalizeQuranBookmarks(data.quranBookmarks);
+          saveQuranBookmarks();
+        }
+        if (typeof data.quranPlanReminder === 'boolean') {
+          state.quranPlanReminder = data.quranPlanReminder;
+          storeSet('quranPlanReminder', state.quranPlanReminder);
+        }
+        if (data.quranPlanReminderTime && typeof data.quranPlanReminderTime === 'object') {
+          var reminderHour = Number(data.quranPlanReminderTime.hour);
+          var reminderMinute = Number(data.quranPlanReminderTime.minute);
+          if (isFinite(reminderHour) && isFinite(reminderMinute) && reminderHour >= 0 && reminderHour <= 23 && reminderMinute >= 0 && reminderMinute <= 59) {
+            state.quranPlanReminderTime = { hour: Math.floor(reminderHour), minute: Math.floor(reminderMinute) };
+            storeSet('quranPlanReminderTime', state.quranPlanReminderTime);
+          }
         }
         if (reloadSchedule) {
           state.schedule = [];
