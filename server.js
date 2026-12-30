@@ -17,10 +17,10 @@ function envNumber(name, fallback) {
 
 var DEFAULT_PORT = envNumber('PORT', 8080);
 var DEFAULT_WINDOW_MS = envNumber('RATE_LIMIT_WINDOW_SEC', 60) * 1000;
-var DEFAULT_WINDOW_MAX = envNumber('RATE_LIMIT_MAX', 900);
+var DEFAULT_WINDOW_MAX = envNumber('RATE_LIMIT_MAX', 1200);
 var DEFAULT_BURST_MS = envNumber('RATE_LIMIT_BURST_WINDOW_SEC', 10) * 1000;
-var DEFAULT_BURST_MAX = envNumber('RATE_LIMIT_BURST_MAX', 240);
-var DEFAULT_PARALLEL = envNumber('RATE_LIMIT_CONCURRENT', 40);
+var DEFAULT_BURST_MAX = envNumber('RATE_LIMIT_BURST_MAX', 300);
+var DEFAULT_PARALLEL = envNumber('RATE_LIMIT_CONCURRENT', 64);
 
 var MIME = {
   '.html': 'text/html; charset=utf-8',
