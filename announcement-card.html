@@ -43,12 +43,17 @@
     .actions button:active { background: #123626; }
     .hint { margin-top: 12px; color: rgba(244,241,234,0.5); font-size: 12.5px; text-align: center; max-width: 360px; line-height: 1.45; }
     .hint-link { color: #e9c375; font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(233,195,117,0.35); }
+    body.raw { padding: 0; display: block; background: #05150f; }
+    body.raw h1, body.raw .card-switch, body.raw .actions, body.raw .hint { display: none; }
+    body.raw .preview { max-width: none; width: 1080px; height: 1920px; border-radius: 0; box-shadow: none; background: #05150f; }
+    body.raw .preview canvas { width: 1080px; height: 1920px; }
   </style>
 </head>
 <body>
   <h1>Карточки «Яхья» для Instagram</h1>
   <div class="card-switch" role="tablist" aria-label="Выбор карточки">
     <button type="button" role="tab" aria-selected="true" class="active" data-card="announce">Анонс</button>
+    <button type="button" role="tab" aria-selected="false" data-card="desc">Описание</button>
     <button type="button" role="tab" aria-selected="false" data-card="bezlikie">Безликие</button>
     <button type="button" role="tab" aria-selected="false" data-card="ali">Али · парфюм</button>
   </div>
@@ -74,6 +79,11 @@
           filePost: 'yahya-post.png',
           fileStory: 'yahya-story.png',
           share: 'Яхья — скоро в App Store и Google Play, Ин Ша Аллах. @yahya.namaz.app'
+        },
+        desc: {
+          filePost: 'yahya-description-post.png',
+          fileStory: 'yahya-description-story.png',
+          share: 'Яхья — мусульманский помощник: намаз и азан, кибла, хадисы, дуа, Коран, тасбих и напоминания. @yahya.namaz.app'
         },
         bezlikie: {
           filePost: 'bezlikie-post.png',
@@ -372,6 +382,77 @@
         store(560, 1118 + dy, 320, assets.play, 'Google Play');
       }
 
+      function drawDescription(ctx, height, dy, assets) {
+        drawLogo(ctx, assets.logo, 540, 238 + dy, 92);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.font = '600 24px ' + SANS;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+        ctx.fillText('МУСУЛЬМАНСКИЙ ПОМОЩНИК', 540, 384 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 5;
+        ctx.fillStyle = GOLD;
+        ctx.font = '700 70px ' + SERIF;
+        ctx.fillText('Яхья', 540, 452 + dy);
+        ctx.restore();
+
+        drawDivider(ctx, 512 + dy);
+
+        ctx.fillStyle = CREAM;
+        ctx.font = '500 32px ' + SANS;
+        ctx.fillText('Помощник в вере на каждый день:', 540, 570 + dy);
+        ctx.fillText('намаз и азан, кибла, хадисы и дуа,', 540, 618 + dy);
+        ctx.fillText('Коран, тасбих и напоминания.', 540, 666 + dy);
+
+        ctx.fillStyle = 'rgba(233,195,117,0.85)';
+        ctx.font = '600 22px ' + SANS;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+        ctx.fillText('ВОЗМОЖНОСТИ', 540, 730 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+        var features = [
+          ['Намаз и азан', 'Точное время и отсчёт до намаза'],
+          ['Кибла', 'Компас и мечети рядом'],
+          ['Хадисы', 'Хадис дня, поиск и избранное'],
+          ['Дуа', 'Дуа с транскрипцией и переводом'],
+          ['Коран', 'Чтение, закладки и заметки'],
+          ['Тасбих и азкары', 'Счётчик зикра и азкары дня']
+        ];
+        var tileX = [84, 554];
+        var tileW = 442;
+        var tileH = 102;
+        var tileGap = 18;
+        var rowStart = 758 + dy;
+        for (var fi = 0; fi < features.length; fi++) {
+          var fx = tileX[fi % 2];
+          var fy = rowStart + Math.floor(fi / 2) * (tileH + tileGap);
+          var fill = ctx.createLinearGradient(0, fy, 0, fy + tileH);
+          fill.addColorStop(0, 'rgba(233,195,117,0.12)');
+          fill.addColorStop(1, 'rgba(233,195,117,0.04)');
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = 'rgba(233,195,117,0.32)';
+          ctx.lineWidth = 2;
+          roundRect(ctx, fx, fy, tileW, tileH, 22);
+          ctx.fill();
+          ctx.stroke();
+          ctx.textAlign = 'left';
+          ctx.fillStyle = 'rgba(233,195,117,0.95)';
+          ctx.font = '600 27px ' + SANS;
+          ctx.fillText(features[fi][0], fx + 28, fy + 38);
+          ctx.fillStyle = 'rgba(244,241,234,0.78)';
+          ctx.font = '500 21px ' + SANS;
+          ctx.fillText(features[fi][1], fx + 28, fy + 74);
+        }
+        ctx.textAlign = 'center';
+      }
+
       function drawBezlikie(ctx, height, dy, assets) {
         drawLogo(ctx, assets.logo, 540, 238 + dy, 105);
 
@@ -537,6 +618,7 @@
           drawFrame(ctx, height, dy);
           if (card === 'bezlikie') drawBezlikie(ctx, height, dy, assets);
           else if (card === 'ali') drawAli(ctx, height, dy, assets);
+          else if (card === 'desc') drawDescription(ctx, height, dy, assets);
           else drawAnnounce(ctx, height, dy, assets);
           drawHandle(ctx, dy, assets.instagram);
           return canvas;
@@ -547,6 +629,20 @@
       var previewToken = 0;
       var currentCard = 'announce';
       var switchButtons = document.querySelectorAll('.card-switch button');
+      var params = {};
+      try {
+        var query = new URLSearchParams(window.location.search);
+        params.card = query.get('card') || '';
+        params.format = query.get('format') || '';
+        params.raw = query.get('raw') || '';
+      } catch (e) {}
+      if (params.raw === '1') document.body.classList.add('raw');
+      if (params.card && CARD_META[params.card]) currentCard = params.card;
+      Array.prototype.forEach.call(switchButtons, function (btn) {
+        var active = btn.getAttribute('data-card') === currentCard;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
 
       function showPreview(canvas) {
         preview.innerHTML = '';
@@ -562,7 +658,8 @@
         });
       }
 
-      previewCard('announce', 1350);
+      var initialHeight = (params.raw === '1' && params.format === 'story') ? 1920 : 1350;
+      previewCard(currentCard, initialHeight);
 
       Array.prototype.forEach.call(switchButtons, function (btn) {
         btn.addEventListener('click', function () {
