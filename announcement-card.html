@@ -59,11 +59,11 @@
   </div>
   <div class="preview" id="preview"><div class="loading">Готовим карточку…</div></div>
   <div class="actions">
-    <button id="savePost" type="button">Скачать пост 1080×1350</button>
-    <button id="saveStory" type="button">Скачать сторис 1080×1920</button>
+    <button id="savePost" type="button">Скачать пост 2160×2700</button>
+    <button id="saveStory" type="button">Скачать сторис 2160×3840</button>
     <button id="share" type="button">Поделиться</button>
   </div>
-  <p class="hint">Готовый PNG можно сразу выложить в Instagram. Внутри — лого, @yahya.namaz.app и текст.<br><a class="hint-link" href="announce.html">Страница анонса →</a> · <a class="hint-link" href="reel.html">Видео для Reels →</a></p>
+  <p class="hint">Готовый PNG в двойном разрешении (2160 px) можно сразу выложить в Instagram. Внутри — лого, @yahya.namaz.app и текст.<br><a class="hint-link" href="announce.html">Страница анонса →</a> · <a class="hint-link" href="reel.html">Видео для Reels →</a></p>
   <script src="vendor/qrcode.js"></script>
   <script>
     (function () {
@@ -605,13 +605,17 @@
         return { logo: images[0], apple: images[1], play: images[2], instagram: images[3] };
       });
 
-      function render(card, height) {
+      function render(card, height, scale) {
+        scale = scale || 1;
         return assetsPromise.then(function (assets) {
           var width = 1080;
           var canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
+          canvas.width = Math.round(width * scale);
+          canvas.height = Math.round(height * scale);
           var ctx = canvas.getContext('2d');
+          if (scale !== 1) ctx.scale(scale, scale);
+          if ('imageSmoothingEnabled' in ctx) ctx.imageSmoothingEnabled = true;
+          if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
           var dy = height === 1920 ? 285 : 0;
 
           drawBackground(ctx, width, height, dy);
@@ -635,6 +639,7 @@
         params.card = query.get('card') || '';
         params.format = query.get('format') || '';
         params.raw = query.get('raw') || '';
+        params.scale = query.get('scale') || '';
       } catch (e) {}
       if (params.raw === '1') document.body.classList.add('raw');
       if (params.card && CARD_META[params.card]) currentCard = params.card;
@@ -650,16 +655,17 @@
         preview.appendChild(canvas);
       }
 
-      function previewCard(card, height) {
+      function previewCard(card, height, scale) {
         var token = ++previewToken;
-        render(card, height).then(function (canvas) {
+        render(card, height, scale).then(function (canvas) {
           if (token !== previewToken) return;
           showPreview(canvas);
         });
       }
 
       var initialHeight = (params.raw === '1' && params.format === 'story') ? 1920 : 1350;
-      previewCard(currentCard, initialHeight);
+      var initialScale = (params.raw === '1' && params.scale === '2') ? 2 : 1;
+      previewCard(currentCard, initialHeight, initialScale);
 
       Array.prototype.forEach.call(switchButtons, function (btn) {
         btn.addEventListener('click', function () {
@@ -669,7 +675,7 @@
             other.classList.toggle('active', active);
             other.setAttribute('aria-selected', active ? 'true' : 'false');
           });
-          previewCard(currentCard, 1350);
+          previewCard(currentCard, 1350, 1);
         });
       });
 
@@ -691,21 +697,21 @@
       }
 
       document.getElementById('savePost').addEventListener('click', function () {
-        render(currentCard, 1350).then(function (canvas) {
+        render(currentCard, 1350, 2).then(function (canvas) {
           showPreview(canvas);
           download(canvas, meta().filePost);
         });
       });
 
       document.getElementById('saveStory').addEventListener('click', function () {
-        render(currentCard, 1920).then(function (canvas) {
+        render(currentCard, 1920, 2).then(function (canvas) {
           showPreview(canvas);
           download(canvas, meta().fileStory);
         });
       });
 
       document.getElementById('share').addEventListener('click', function () {
-        render(currentCard, 1350).then(function (canvas) {
+        render(currentCard, 1350, 2).then(function (canvas) {
           canvas.toBlob(function (blob) {
             var info = meta();
             var file = blob ? new File([blob], info.filePost, { type: 'image/png' }) : null;
