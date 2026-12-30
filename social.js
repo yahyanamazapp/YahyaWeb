@@ -517,6 +517,13 @@
     return msg || 'Что-то пошло не так';
   }
 
+  function writeErrorText(error, fallback) {
+    var msg = error && error.message ? String(error.message) : '';
+    var code = error && error.code ? String(error.code) : '';
+    if (code === 'PT429' || /Слишком много запросов/.test(msg)) return 'Слишком много запросов — попробуйте через минуту';
+    return fallback;
+  }
+
   function showAuthError(msg) {
     var err = $('authError');
     var info = $('authInfo');
@@ -2350,7 +2357,7 @@
           state.storyCreate.busy = false;
           renderStoryCreateSheet();
         }
-        toast('Не удалось опубликовать историю');
+        toast(writeErrorText(res && res.error, 'Не удалось опубликовать историю'));
         return;
       }
       toast('История опубликована');
@@ -4854,7 +4861,7 @@
         if (res.error) {
           eachPost(postId, function (p) { p.likeIds = oldLikes.slice(); });
           render();
-          toast('Не удалось поставить отметку');
+          toast(writeErrorText(res.error, 'Не удалось поставить отметку'));
         } else {
           trackGoal('community_like');
         }
@@ -4996,7 +5003,7 @@
       .select('id, post_id, author_id, text, created_at')
       .single()
       .then(function (res) {
-        if (res.error) { toast('Не удалось отправить комментарий'); return; }
+        if (res.error) { toast(writeErrorText(res.error, 'Не удалось отправить комментарий')); return; }
         trackGoal('community_comment');
         var row = res.data;
         var parsed = parseCommentText(row.text);
@@ -6402,7 +6409,7 @@
       .then(function (res) {
         state.groupSending = false;
         if (res && res.error) {
-          toast('Не удалось отправить');
+          toast(writeErrorText(res.error, 'Не удалось отправить'));
           return;
         }
         trackGoal('community_message');
@@ -7508,7 +7515,7 @@
     }).then(function (res) {
       state.composeBusy = false;
       if (res.error) {
-        toast('Не удалось опубликовать');
+        toast(writeErrorText(res.error, 'Не удалось опубликовать'));
         render();
         return;
       }
@@ -8157,7 +8164,7 @@
       target_id: id,
       reason: reason || ''
     }).then(function (res) {
-      if (res.error) { toast('Не удалось отправить жалобу'); return; }
+      if (res.error) { toast(writeErrorText(res.error, 'Не удалось отправить жалобу')); return; }
       toast('Жалоба отправлена. Спасибо!');
     }).catch(function () { toast('Нет связи с сервером'); });
   }
@@ -10886,7 +10893,7 @@
         state.chatSending = false;
         if (res.error) {
           var msg = res.error.message || '';
-          toast(/row-level security/i.test(msg) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить');
+          toast(writeErrorText(res.error, /row-level security/i.test(msg) ? 'Пользователь ограничил личные сообщения' : 'Не удалось отправить'));
           return;
         }
         trackGoal('community_message');

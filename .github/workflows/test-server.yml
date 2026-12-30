@@ -1,0 +1,21 @@
+name: Test server protection
+
+on:
+  push:
+    paths:
+      - 'server.js'
+      - 'Dockerfile'
+      - '.github/scripts/test-server.cjs'
+      - '.github/workflows/test-server.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run server protection tests
+        run: node .github/scripts/test-server.cjs

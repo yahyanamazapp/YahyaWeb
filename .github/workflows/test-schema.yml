@@ -6,6 +6,7 @@ on:
       - '.github/workflows/test-schema.yml'
       - 'supabase/schema.sql'
       - '.github/rls_test.sql'
+      - '.github/rate_limit_test.sql'
 
 jobs:
   test:
@@ -73,3 +74,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 -f .github/rls_test.sql
+      - name: Run rate limit tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d test -v ON_ERROR_STOP=1 -f .github/rate_limit_test.sql

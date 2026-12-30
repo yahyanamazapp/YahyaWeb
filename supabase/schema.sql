@@ -460,6 +460,149 @@ create trigger social_touch_conversation
 after insert on public.social_messages
 for each row execute function public.social_touch_conversation();
 
+-- ─── Защита от флуда и DDoS: лимиты запросов по IP и пользователю ───────────
+
+create schema if not exists private;
+
+create table if not exists private.social_rate_limits (
+  key text primary key,
+  window_start timestamptz not null default now(),
+  count integer not null default 0
+);
+create index if not exists social_rate_limits_start_idx on private.social_rate_limits (window_start);
+
+revoke all on schema private from public;
+revoke all on private.social_rate_limits from public;
+
+-- Адрес клиента из заголовков запроса: берём последний адрес в X-Forwarded-For
+-- (его дописывает прокси), чтобы клиент не мог подменить IP в заголовке.
+create or replace function private.social_request_ip() returns text
+language plpgsql stable security definer set search_path = public, private as $$
+declare
+  headers jsonb;
+  raw text;
+begin
+  begin
+    headers := nullif(current_setting('request.headers', true), '')::jsonb;
+  exception when others then
+    headers := null;
+  end;
+  raw := coalesce(
+    headers->>'x-forwarded-for',
+    headers->>'cf-connecting-ip',
+    headers->>'x-real-ip',
+    ''
+  );
+  if position(',' in raw) > 0 then
+    raw := regexp_replace(raw, '^.*,', '');
+  end if;
+  return left(btrim(raw), 64);
+end;
+$$;
+
+create or replace function private.social_rate_counter(counter_key text, window_seconds integer) returns integer
+language plpgsql volatile security definer set search_path = public, private as $$
+declare
+  current_count integer;
+begin
+  insert into private.social_rate_limits as rl (key, window_start, count)
+  values (counter_key, now(), 1)
+  on conflict (key) do update
+    set count = case
+          when rl.window_start <= now() - make_interval(secs => window_seconds) then 1
+          else rl.count + 1
+        end,
+        window_start = case
+          when rl.window_start <= now() - make_interval(secs => window_seconds) then now()
+          else rl.window_start
+        end
+  returning rl.count into current_count;
+  return current_count;
+end;
+$$;
+
+-- Считает запрос в лимите для IP и для пользователя; при превышении — ошибка PT429.
+create or replace function private.social_rate_hit(bucket text, ip_max integer, user_max integer, window_seconds integer) returns void
+language plpgsql volatile security definer set search_path = public, private as $$
+declare
+  ip text;
+  uid uuid;
+  hits integer;
+begin
+  ip := private.social_request_ip();
+  uid := auth.uid();
+  if ip_max is not null and ip <> '' then
+    hits := private.social_rate_counter(bucket || '|ip|' || ip, window_seconds);
+    if hits > ip_max then
+      raise exception 'Слишком много запросов. Попробуйте через минуту'
+        using errcode = 'PT429', hint = 'rate_limit';
+    end if;
+  end if;
+  if user_max is not null and uid is not null then
+    hits := private.social_rate_counter(bucket || '|user|' || uid::text, window_seconds);
+    if hits > user_max then
+      raise exception 'Слишком много запросов. Попробуйте через минуту'
+        using errcode = 'PT429', hint = 'rate_limit';
+    end if;
+  end if;
+  if random() < 0.01 then
+    delete from private.social_rate_limits where window_start < now() - interval '1 day';
+  end if;
+end;
+$$;
+
+create or replace function public.social_rate_guard() returns trigger
+language plpgsql security definer set search_path = public, private as $$
+begin
+  case tg_table_name
+    when 'social_posts' then perform private.social_rate_hit('posts', 40, 15, 60);
+    when 'social_comments' then perform private.social_rate_hit('comments', 180, 60, 60);
+    when 'social_messages' then perform private.social_rate_hit('messages', 180, 60, 60);
+    when 'social_likes' then perform private.social_rate_hit('likes', 240, 120, 60);
+    when 'social_follows' then perform private.social_rate_hit('follows', 120, 60, 60);
+    when 'social_blocks' then perform private.social_rate_hit('blocks', 120, 60, 60);
+    when 'social_reports' then perform private.social_rate_hit('reports', 30, 10, 60);
+    else null;
+  end case;
+  return new;
+end;
+$$;
+
+drop trigger if exists social_posts_rate_guard on public.social_posts;
+create trigger social_posts_rate_guard
+before insert on public.social_posts
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_comments_rate_guard on public.social_comments;
+create trigger social_comments_rate_guard
+before insert on public.social_comments
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_messages_rate_guard on public.social_messages;
+create trigger social_messages_rate_guard
+before insert on public.social_messages
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_likes_rate_guard on public.social_likes;
+create trigger social_likes_rate_guard
+before insert on public.social_likes
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_follows_rate_guard on public.social_follows;
+create trigger social_follows_rate_guard
+before insert on public.social_follows
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_blocks_rate_guard on public.social_blocks;
+create trigger social_blocks_rate_guard
+before insert on public.social_blocks
+for each row execute function public.social_rate_guard();
+
+drop trigger if exists social_reports_rate_guard on public.social_reports;
+create trigger social_reports_rate_guard
+before insert on public.social_reports
+for each row execute function public.social_rate_guard();
+
 -- ─── Доступ к строкам (RLS) ─────────────────────────────────────────────────
 
 alter table public.social_profiles enable row level security;
