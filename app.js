@@ -314,6 +314,8 @@
     return result;
   }
 
+  var QURAN_SPEEDS = [0.75, 1, 1.25, 1.5];
+
   var state = {
     cityId: storeGet('city', 'nazran'),
     method: storeGet('method', 1),
@@ -4031,8 +4033,6 @@
     if (size > 44) size = 44;
     return Math.round(size);
   }
-
-  var QURAN_SPEEDS = [0.75, 1, 1.25, 1.5];
 
   function normalizeQuranSpeed(value) {
     var speed = Number(value);
