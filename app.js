@@ -3045,6 +3045,7 @@
   }
 
   function duaToggleHtml(dua) {
+    if (!dua.arabic && !dua.transcription) return '';
     var expanded = !!state.expandedDuas[dua.id];
     var hint = '';
     if (dua.transcription) {
@@ -3143,7 +3144,7 @@
     var out = [];
     for (var i = 0; i < state.duas.length; i++) {
       var dua = state.duas[i];
-      if (dua && dua.id) out.push(dua);
+      if (dua && dua.id && dua.arabic) out.push(dua);
     }
     return out;
   }
