@@ -2626,14 +2626,16 @@ a.icon-btn {
   white-space: nowrap;
 }
 
-.quran-repeat-options {
+.quran-repeat-options,
+.quran-speed-options {
   flex: 1 1 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.quran-repeat-option {
+.quran-repeat-option,
+.quran-speed-option {
   flex: 1 1 auto;
   padding: 7px 10px;
   border-radius: 999px;
@@ -2646,7 +2648,8 @@ a.icon-btn {
   cursor: pointer;
 }
 
-.quran-repeat-option.active {
+.quran-repeat-option.active,
+.quran-speed-option.active {
   border-color: var(--gold);
   color: var(--gold);
   background: var(--gold-soft);

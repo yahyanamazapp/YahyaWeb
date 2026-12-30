@@ -367,6 +367,7 @@
     quranAyah: null,
     quranFontSize: storeGet('quranFontSize', 30),
     quranReciter: storeGet('quranReciter', 'Alafasy_128kbps'),
+    quranSpeed: normalizeQuranSpeed(storeGet('quranSpeed', 1)),
     quranLastRead: storeGet('quranLastRead', null),
     quranReadingPlan: normalizeQuranReadingPlan(storeGet('quranReadingPlan', null)),
     quranNotes: normalizeQuranNotes(storeGet('quranNotes', null)),
@@ -4030,6 +4031,35 @@
     return Math.round(size);
   }
 
+  var QURAN_SPEEDS = [0.75, 1, 1.25, 1.5];
+
+  function normalizeQuranSpeed(value) {
+    var speed = Number(value);
+    for (var i = 0; i < QURAN_SPEEDS.length; i++) {
+      if (Math.abs(QURAN_SPEEDS[i] - speed) < 0.001) return QURAN_SPEEDS[i];
+    }
+    return 1;
+  }
+
+  function currentQuranSpeed() {
+    return normalizeQuranSpeed(state.quranSpeed);
+  }
+
+  function setQuranSpeed(value) {
+    var speed = normalizeQuranSpeed(value);
+    state.quranSpeed = speed;
+    storeSet('quranSpeed', speed);
+    if (quranAudioState.el) {
+      try { quranAudioState.el.playbackRate = speed; } catch (e) {}
+    }
+    var options = document.querySelectorAll('[data-quran-speed]');
+    for (var i = 0; i < options.length; i++) {
+      var selected = Number(options[i].getAttribute('data-quran-speed')) === speed;
+      options[i].classList.toggle('active', selected);
+      options[i].setAttribute('aria-pressed', selected ? 'true' : 'false');
+    }
+  }
+
   function findQuranSurahMeta(n) {
     n = Number(n);
     for (var i = 0; i < state.quranSurahs.length; i++) {
@@ -5006,6 +5036,18 @@
     }
     if (source.blob) quranAudioState.objectUrl = source.url;
     var audio = new Audio(source.url);
+    try {
+      var speed = currentQuranSpeed();
+      audio.defaultPlaybackRate = speed;
+      audio.playbackRate = speed;
+    } catch (e) {}
+    audio.onplaying = function () {
+      if (quranAudioState.el !== audio || quranAudioState.token !== token) return;
+      var wanted = currentQuranSpeed();
+      if (Math.abs(audio.playbackRate - wanted) > 0.001) {
+        try { audio.playbackRate = wanted; } catch (e) {}
+      }
+    };
     if (quranSleepState.fading && quranSleepState.fadeInterval) {
       var fadeVol = quranSleepState.fadeStartVol * (1 - quranSleepState.fadeStep / quranSleepState.fadeSteps);
       try { audio.volume = Math.max(0, fadeVol); } catch (e) {}
@@ -7401,6 +7443,14 @@
     for (var r = 0; r < QURAN_RECITERS.length; r++) {
       reciterOptions += '<option value="' + QURAN_RECITERS[r].id + '"' + (QURAN_RECITERS[r].id === reciterId ? ' selected' : '') + '>' + esc(QURAN_RECITERS[r].name) + '</option>';
     }
+    var currentSpeed = currentQuranSpeed();
+    var speedOptions = '';
+    for (var sp = 0; sp < QURAN_SPEEDS.length; sp++) {
+      var spValue = QURAN_SPEEDS[sp];
+      var spLabel = String(spValue).replace('.', ',') + '×';
+      var spActive = currentSpeed === spValue;
+      speedOptions += '<button type="button" class="quran-speed-option' + (spActive ? ' active' : '') + '" data-quran-speed="' + spValue + '" aria-pressed="' + (spActive ? 'true' : 'false') + '" aria-label="Скорость ' + spLabel + '">' + spLabel + '</button>';
+    }
     var ayahsHtml = '';
     for (var a = 1; a <= chapter.count; a++) {
       var arabic = chapter.arabic[a] || '';
@@ -7463,6 +7513,7 @@
         '<button type="button" class="btn gold quran-toolbar-listen" id="quranListenSurahBtn">' + ICONS.play + '<span>Слушать суру</span></button>' +
         '<button type="button" class="btn quran-surah-repeat-btn" id="quranRepeatSurahBtn" aria-label="Повторять суру" aria-pressed="false">' + ICONS.repeat + '<span id="quranRepeatSurahLabel">Повторять суру</span><span class="quran-repeat-left" id="quranRepeatLeft" aria-hidden="true"></span></button>' +
         '<button type="button" class="btn quran-sleep-btn" id="quranSleepBtn" aria-label="Таймер сна">' + ICONS.sleep + '<span>Таймер сна</span></button>' +
+        '<div class="quran-speed-options" role="group" aria-label="Скорость чтения">' + speedOptions + '</div>' +
         '<div class="quran-repeat-options" role="group" aria-label="Количество повторов суры">' +
           '<button type="button" class="quran-repeat-option' + (state.quranRepeatCount === 2 ? ' active' : '') + '" data-quran-repeat-count="2" aria-pressed="' + (state.quranRepeatCount === 2 ? 'true' : 'false') + '">2 раза</button>' +
           '<button type="button" class="quran-repeat-option' + (state.quranRepeatCount === 3 ? ' active' : '') + '" data-quran-repeat-count="3" aria-pressed="' + (state.quranRepeatCount === 3 ? 'true' : 'false') + '">3 раза</button>' +
@@ -7569,6 +7620,14 @@
           quranAudioState.surahRepeatRemaining = value > 0 ? value : 0;
           updateQuranAudioButtons();
         }
+      });
+    }
+    var speedButtons = root.querySelectorAll('[data-quran-speed]');
+    for (var sbp = 0; sbp < speedButtons.length; sbp++) {
+      speedButtons[sbp].addEventListener('click', function (event) {
+        var value = Number(event.currentTarget.getAttribute('data-quran-speed'));
+        if (QURAN_SPEEDS.indexOf(value) === -1) return;
+        setQuranSpeed(value);
       });
     }
     var sleepBtn = document.getElementById('quranSleepBtn');
