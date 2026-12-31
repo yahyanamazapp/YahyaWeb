@@ -5303,7 +5303,7 @@
         '<button type="button" class="btn" id="quranStatsBtn"><span>Статистика</span></button>' +
         '<button type="button" class="btn" id="quranQuizBtn"><span>Проверить знания</span></button>' +
       '</div>' +
-      '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Сура: название, номер или 2:216" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
+      '<input id="quranSearch" class="search-input quran-search" type="search" placeholder="Сура: название, номер или 78:8" value="' + esc(state.quranQuery) + '" autocomplete="off">' +
       '<div id="quranSurahList" class="quran-surah-grid"></div>' +
       '<p class="hint quran-source-note">Арабский текст: Tanzil.net · Перевод: Абу Адель (QuranEnc.com) · Транскрипция: quran-json (CC BY-SA 4.0) · Аудио: EveryAyah.com</p>';
 
@@ -6137,7 +6137,7 @@
         '<button type="button" class="icon-btn plain" id="quranTextSearchBackBtn" aria-label="Назад">' + backSvg + '</button>' +
         '<h1>Поиск по Корану</h1>' +
       '</div>' +
-      '<input id="quranTextSearchInput" class="search-input quran-search" type="search" placeholder="Слово, фраза или 2:216" value="' + esc(state.quranAyahQuery) + '" autocomplete="off">' +
+      '<input id="quranTextSearchInput" class="search-input quran-search" type="search" placeholder="Слово, фраза или 78:8" value="' + esc(state.quranAyahQuery) + '" autocomplete="off">' +
       '<p class="quran-text-search-count" id="quranTextSearchCount"></p>' +
       '<div id="quranTextSearchResults" class="list"></div>';
 
@@ -6177,7 +6177,7 @@
     var query = norm(rawQuery);
     if (countEl) countEl.textContent = '';
     if (!query) {
-      list.innerHTML = '<div class="empty">Введите слово, фразу или ссылку вида 2:216 — поищем по переводу, транскрипции и арабскому тексту всех сур Корана.</div>';
+      list.innerHTML = '<div class="empty">Введите слово, фразу или ссылку вида 78:8 — поищем по переводу, транскрипции и арабскому тексту всех сур Корана.</div>';
       return;
     }
     var ref = parseQuranRef(rawQuery);
@@ -8794,7 +8794,7 @@
         '</button>' +
         '<h1>Поиск</h1>' +
       '</div>' +
-      '<input id="appSearchInput" class="search-input app-search-input" type="search" placeholder="Хадисы, дуа, Коран или 2:216" value="' + esc(state.searchQuery) + '" autocomplete="off">' +
+      '<input id="appSearchInput" class="search-input app-search-input" type="search" placeholder="Хадисы, дуа, Коран или 78:8" value="' + esc(state.searchQuery) + '" autocomplete="off">' +
       '<div id="appSearchResults" class="app-search-results"></div>';
 
     var back = document.getElementById('searchBackBtn');
@@ -8823,7 +8823,7 @@
     var query = norm(state.searchQuery);
     if (!query) {
       state.searchResults = [];
-      list.innerHTML = '<div class="empty">Введите слово или ссылку вида 2:216 — поищем по хадисам, дуа, именам Аллаха, азкарам и Корану.</div>';
+      list.innerHTML = '<div class="empty">Введите слово или ссылку вида 78:8 — поищем по хадисам, дуа, именам Аллаха, азкарам и Корану.</div>';
       return;
     }
     var groups = collectAppSearch(query);
