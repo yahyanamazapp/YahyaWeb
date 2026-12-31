@@ -1935,6 +1935,7 @@ a.icon-btn {
 
 /* App search */
 .app-search-input {
+  flex: none;
   border-radius: 999px;
   padding: 13px 18px;
 }
