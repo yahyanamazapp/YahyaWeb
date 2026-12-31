@@ -1759,6 +1759,48 @@ a.icon-btn {
   }
 }
 
+.scroll-top-btn {
+  position: fixed;
+  right: max(16px, calc(50vw - 264px));
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 25;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(233, 195, 117, 0.35);
+  background: rgba(11, 43, 30, 0.55);
+  color: rgba(233, 195, 117, 0.9);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scroll-top-btn.show {
+  opacity: 0.78;
+  pointer-events: auto;
+  transform: none;
+}
+
+.scroll-top-btn:active {
+  opacity: 1;
+  background: rgba(13, 37, 27, 0.75);
+}
+
+.scroll-top-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
 /* Toast */
 .toast {
   position: fixed;

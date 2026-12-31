@@ -10409,8 +10409,39 @@
       .catch(function () {});
   }
 
+  function initScrollTopButton() {
+    var btn = document.getElementById('scrollTopBtn');
+    if (!btn) return;
+    var ticking = false;
+    function update() {
+      ticking = false;
+      var y = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+      var show = y > 360;
+      btn.classList.toggle('show', show);
+      btn.setAttribute('aria-hidden', show ? 'false' : 'true');
+      btn.setAttribute('tabindex', show ? '0' : '-1');
+    }
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      if (window.requestAnimationFrame) window.requestAnimationFrame(update);
+      else update();
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    btn.addEventListener('click', function () {
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (e) {
+        window.scrollTo(0, 0);
+      }
+    });
+    update();
+  }
+
   function boot() {
     bindUI();
+    initScrollTopButton();
     render();
     document.addEventListener('click', unlockAdhanAudio, { once: true, capture: true });
     document.addEventListener('touchstart', unlockAdhanAudio, { once: true, capture: true, passive: true });
