@@ -9,6 +9,8 @@
   --muted: rgba(244, 241, 234, 0.62);
   --line: rgba(233, 195, 117, 0.16);
   --danger: #e07a6a;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 * {
@@ -856,6 +858,10 @@ a.icon-btn {
 
 .search-input:focus {
   border-color: rgba(233, 195, 117, 0.45);
+}
+
+.view > .search-input {
+  flex: none;
 }
 
 .list {
@@ -3496,4 +3502,166 @@ a.icon-btn {
 
 .legal-footer a:active {
   color: var(--gold);
+}
+
+/* Motion polish: отклик, инерция и акценты */
+.btn,
+.icon-btn,
+.tasbih-chip,
+.segmented button,
+.quran-surah-tile,
+.quran-text-search-card,
+.app-search-row {
+  transition: transform 0.16s var(--ease-spring), background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+  touch-action: manipulation;
+}
+
+.btn:active,
+.icon-btn:active,
+.tasbih-chip:active,
+.segmented button:active,
+.quran-surah-tile:active,
+.quran-text-search-card:active,
+.app-search-row:active {
+  transform: scale(0.96);
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.btn svg,
+.icon-btn svg,
+.favorite-btn svg,
+.tab svg {
+  transition: transform 0.2s var(--ease-spring);
+}
+
+.btn:active svg,
+.icon-btn:active svg,
+.favorite-btn:active svg {
+  transform: scale(0.82);
+}
+
+.tab {
+  padding: 8px 2px;
+  touch-action: manipulation;
+}
+
+.tab:active svg {
+  transform: scale(0.88);
+}
+
+.tab.active svg {
+  animation: tabPop 0.26s var(--ease-spring);
+}
+
+@keyframes tabPop {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+.search-input {
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.search-input:focus {
+  border-color: rgba(233, 195, 117, 0.5);
+  box-shadow: 0 0 0 3px rgba(233, 195, 117, 0.14);
+}
+
+.sheet {
+  animation: sheetUp 0.3s var(--ease-spring);
+}
+
+@keyframes sheetUp {
+  0% { transform: translateY(34px) scale(0.98); opacity: 0; }
+  70% { transform: translateY(-3px) scale(1.005); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.sheet-backdrop:not([hidden]) {
+  animation: backdropIn 0.2s ease;
+}
+
+@keyframes backdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.toast:not([hidden]) {
+  animation: toastIn 0.22s var(--ease-spring);
+}
+
+@keyframes toastIn {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.94); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.name-flip-inner {
+  transition: transform 0.5s var(--ease-out);
+}
+
+.tasbih-circle {
+  transition: transform 0.18s var(--ease-spring);
+}
+
+.tasbih-circle:active {
+  transform: scale(0.95);
+}
+
+.tasbih-progress {
+  transition: stroke-dashoffset 0.32s var(--ease-out);
+}
+
+.tasbih-count.bump {
+  animation: tasbihBump 0.28s var(--ease-spring);
+}
+
+@keyframes tasbihBump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14, 0.9); }
+  65% { transform: scale(0.95, 1.05); }
+  100% { transform: scale(1); }
+}
+
+.scroll-top-btn {
+  transition: opacity 0.2s ease, transform 0.24s var(--ease-spring), background-color 0.2s ease;
+}
+
+.scroll-top-btn.show:active {
+  transform: scale(0.92);
+}
+
+.quran-ref-error {
+  color: #f4d3cc;
+  border: 1px solid rgba(224, 122, 106, 0.32);
+  background: rgba(224, 122, 106, 0.08);
+  border-radius: 18px;
+  animation: errorNudge 0.34s var(--ease-out);
+}
+
+@keyframes errorNudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

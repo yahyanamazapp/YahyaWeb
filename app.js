@@ -3578,7 +3578,12 @@
     var frac = chain ? data.shown / data.total : Math.min(1, current.count / current.target);
     var activeId = chain ? data.phraseId : current.id;
     var countEl = document.getElementById('tasbihCount');
-    if (countEl) countEl.textContent = String(shown);
+    if (countEl) {
+      countEl.textContent = String(shown);
+      countEl.classList.remove('bump');
+      void countEl.offsetWidth;
+      countEl.classList.add('bump');
+    }
     var phraseEl = document.getElementById('tasbihPhrase');
     if (phraseEl) phraseEl.textContent = phrase;
     var ring = document.getElementById('tasbihRing');
@@ -5450,7 +5455,7 @@
       var refMeta = findQuranSurahMeta(ref.surah);
       var refCount = quranAyahCount(ref.surah);
       if (refMeta && refCount && ref.ayah > refCount) {
-        list.innerHTML = '<div class="empty quran-grid-full">В суре «' + esc(refMeta.name) + '» ' + esc(ayahCountLabel(refCount)) +
+        list.innerHTML = '<div class="empty quran-grid-full quran-ref-error">В суре «' + esc(refMeta.name) + '» ' + esc(ayahCountLabel(refCount)) +
           ' — аята ' + esc(ref.ayah) + ' нет.</div>';
         return;
       }
@@ -6189,7 +6194,7 @@
       var refMeta = findQuranSurahMeta(ref.surah);
       var refCount = refChapter ? Number(refChapter.count) : quranAyahCount(ref.surah);
       if (refCount && ref.ayah > refCount) {
-        list.innerHTML = '<div class="empty">В суре «' + esc(refMeta ? refMeta.name : ('№ ' + ref.surah)) + '» ' + esc(ayahCountLabel(refCount)) +
+        list.innerHTML = '<div class="empty quran-ref-error">В суре «' + esc(refMeta ? refMeta.name : ('№ ' + ref.surah)) + '» ' + esc(ayahCountLabel(refCount)) +
           ' — аята ' + esc(ref.ayah) + ' нет.</div>';
         return;
       }
