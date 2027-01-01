@@ -15,8 +15,9 @@
     }
     h1 { font-size: 19px; font-weight: 700; color: #e9c375; letter-spacing: 0.2px; margin-bottom: 14px; text-align: center; }
     .card-switch {
-      display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px;
-      border-radius: 999px; border: 1px solid rgba(233,195,117,0.28); background: rgba(13,37,27,0.6);
+      display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px; margin-bottom: 14px;
+      border-radius: 24px; border: 1px solid rgba(233,195,117,0.28); background: rgba(13,37,27,0.6);
+      max-width: 100%;
     }
     .card-switch button {
       border: 0; background: transparent; color: rgba(244,241,234,0.62);
@@ -54,6 +55,7 @@
   <div class="card-switch" role="tablist" aria-label="Выбор карточки">
     <button type="button" role="tab" aria-selected="true" class="active" data-card="announce">Анонс</button>
     <button type="button" role="tab" aria-selected="false" data-card="desc">Описание</button>
+    <button type="button" role="tab" aria-selected="false" data-card="hadith">Хадис</button>
     <button type="button" role="tab" aria-selected="false" data-card="bezlikie">Безликие</button>
     <button type="button" role="tab" aria-selected="false" data-card="ali">Али · парфюм</button>
   </div>
@@ -69,6 +71,7 @@
     (function () {
       var SANS = '-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif';
       var SERIF = 'Georgia, "Times New Roman", serif';
+      var ARABIC = '"SF Arabic", "Geeza Pro", "Al Nile", "Noto Naskh Arabic", serif';
       var GOLD = '#e9c375';
       var CREAM = '#f4f1ea';
       var BEZLIKIE_URL = 'https://m.bezlikie.com/app/1XvLoSMKHG5uv2Wf7';
@@ -84,6 +87,11 @@
           filePost: 'yahya-description-post.png',
           fileStory: 'yahya-description-story.png',
           share: 'Яхья — мусульманский помощник: намаз и азан, кибла, хадисы, дуа, Коран, тасбих и напоминания. @yahya.namaz.app'
+        },
+        hadith: {
+          filePost: 'yahya-hadith-post.png',
+          fileStory: 'yahya-hadith-story.png',
+          share: '«Прошу прощения у Аллаха Великого, кроме Которого нет иного бога, Вечно Живого, Самодостаточного, и я каюсь перед Ним». Хадис приводит ат-Тирмизи (3577). @yahya.namaz.app'
         },
         bezlikie: {
           filePost: 'bezlikie-post.png',
@@ -596,6 +604,102 @@
         ctx.fillText('@ing__parfum_06 · наведите камеру телефона', 540, 1202 + dy);
       }
 
+      function wrapTextLines(ctx, text, maxWidth) {
+        var out = [];
+        var paragraphs = String(text || '').split('\n');
+        for (var p = 0; p < paragraphs.length; p++) {
+          var words = paragraphs[p].split(/\s+/).filter(Boolean);
+          var current = '';
+          for (var i = 0; i < words.length; i++) {
+            var test = current ? current + ' ' + words[i] : words[i];
+            if (ctx.measureText(test).width > maxWidth && current) {
+              out.push(current);
+              current = words[i];
+            } else {
+              current = test;
+            }
+          }
+          if (current) out.push(current);
+        }
+        return out;
+      }
+
+      function drawCenteredLines(ctx, lines, x, startY, lineHeight) {
+        for (var i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], x, startY + i * lineHeight);
+        }
+        return startY + lines.length * lineHeight;
+      }
+
+      function drawHadith(ctx, height, dy, assets) {
+        drawLogo(ctx, assets.logo, 540, 226 + dy, 86);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = 'rgba(233,195,117,0.9)';
+        ctx.font = '600 24px ' + SANS;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+        ctx.fillText('ХАДИС О ПОКАЯНИИ', 540, 372 + dy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.25)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 5;
+        ctx.fillStyle = GOLD;
+        ctx.font = '700 64px ' + SERIF;
+        ctx.fillText('Молитва покаяния', 540, 438 + dy);
+        ctx.restore();
+
+        drawDivider(ctx, 496 + dy);
+
+        ctx.save();
+        ctx.font = '500 54px ' + ARABIC;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if ('direction' in ctx) ctx.direction = 'rtl';
+        ctx.shadowColor = 'rgba(0,0,0,0.22)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 4;
+        ctx.fillText('أستغفر الله العظيم الذي لا إله إلا هو', 540, 574 + dy);
+        ctx.fillText('الحي القيوم وأتوب إليه', 540, 646 + dy);
+        if ('direction' in ctx) ctx.direction = 'ltr';
+        ctx.restore();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        var y = 712 + dy;
+        function label(text) {
+          ctx.fillStyle = 'rgba(233,195,117,0.85)';
+          ctx.font = '600 20px ' + SANS;
+          if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+          ctx.fillText(text, 540, y);
+          if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+          y += 42;
+        }
+        function paragraph(text, font, lineHeight, color) {
+          ctx.font = font;
+          ctx.fillStyle = color;
+          var lines = wrapTextLines(ctx, text, 880);
+          y = drawCenteredLines(ctx, lines, 540, y, lineHeight);
+        }
+
+        label('ТРАНСКРИПЦИЯ');
+        paragraph('Астагфируллах аль-Азым, аллязи ля иляха илля\nхуваль-Хайюль Кайюм, ва атубу иляйхи', '500 29px ' + SANS, 41, CREAM);
+        y += 24;
+
+        label('ПЕРЕВОД');
+        paragraph('«Прошу прощения у Аллаха Великого,\nкроме Которого нет иного бога,\nВечно Живого, Самодостаточного, и я каюсь перед Ним».', '500 29px ' + SANS, 41, 'rgba(244,241,234,0.95)');
+        y += 20;
+
+        paragraph('Кто скажет это, тому будут прощены грехи,\nдаже если он бежал с поля боя.', '500 27px ' + SANS, 36, 'rgba(233,195,117,0.95)');
+        y += 4;
+        paragraph('Хадис приводит ат-Тирмизи, 3577', '500 21px ' + SANS, 28, 'rgba(244,241,234,0.58)');
+      }
+
       var assetsPromise = Promise.all([
         loadImage('assets/logo.png'),
         svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f4f1ea" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>'),
@@ -623,6 +727,7 @@
           if (card === 'bezlikie') drawBezlikie(ctx, height, dy, assets);
           else if (card === 'ali') drawAli(ctx, height, dy, assets);
           else if (card === 'desc') drawDescription(ctx, height, dy, assets);
+          else if (card === 'hadith') drawHadith(ctx, height, dy, assets);
           else drawAnnounce(ctx, height, dy, assets);
           drawHandle(ctx, dy, assets.instagram);
           return canvas;
